@@ -209,7 +209,7 @@ export const createImageViewer = (title) => {
 		} catch (e) {
 			img.alt += '\n'+prettyError(e);
 		} finally {
-			title.value = img.alt+` (${img.naturalWidth}x${img.naturalHeight}像素${size ? `, ${formatSize(img.size)}` : ''}) - Aint看图王 - 第${i+1}/${images.length}张`;
+			title.value = img.alt+` (${img.naturalWidth}x${img.naturalHeight}像素${size ? `, ${formatSize(size)}` : ''}) - Aint看图王 - 第${i+1}/${images.length}张`;
 			loading = false;
 			blob?.revokeUrl();
 

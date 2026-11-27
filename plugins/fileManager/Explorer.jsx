@@ -74,9 +74,10 @@ const iconFolder2 = () => <div className="icon ri-folder-fill" style="background
  * 现在 FileBrowserInterface 也算"真的存在"了
  * @param {AiChat.FileSystemInstance} [fs]
  * @param {string} [path]
+ * @param {string | Set<string>} [highlight]
  * @return {Promise<import("/src/components/Windows.jsx").WindowState>}
  */
-export const openFileBrowser = async (fs, path = '') => {
+export const openFileBrowser = async (fs, path = '', highlight) => {
 	fs ??= await createFileSystem(unconscious(selectedConversation));
 
 	const fsId = vfsIdentity(fs[FS_SOURCE]);
@@ -91,7 +92,7 @@ export const openFileBrowser = async (fs, path = '') => {
 			return el;
 		},
 	});
-	await browser.navigateTo(path);
+	await browser.navigateTo(path, highlight);
 	return browser;
 };
 
@@ -216,7 +217,7 @@ const myNormalizePathAllowAbsolute = path => (path[0] === '/' && path.length > 1
 /**
  * @param {AiChat.FileSystemInstance} fs
  * @param {import("unconscious").Reactive<string>} cwd
- * @return {{ navigateTo(string): Promise<void>, onFocus(boolean): void, element: JSX.Element }}
+ * @return {{ navigateTo(path: string, hl?: Set<String>): Promise<void>, onFocus(boolean): void, element: JSX.Element }}
  */
 export const createExplorerWidget = (fs, cwd) => {
 	const myId = vfsIdentity(fs[FS_SOURCE]);
@@ -359,16 +360,22 @@ export const createExplorerWidget = (fs, cwd) => {
 
 	function goBack() {
 		if (historyIndex.value <= 0) return;
+		highlightAfterChange = unconscious(cwd);
 		loadDir(historyStack[--historyIndex.value], false);
 	}
 
 	function goForward() {
 		if (historyIndex.value >= historyStack.length - 1) return;
 		loadDir(historyStack[++historyIndex.value], false);
+		highlightAfterChange = historyStack[historyIndex.value+1];
 	}
 
 	function goUp() {
-		if (cwd.value) loadDir(parentOf(cwd.value));
+		const val = unconscious(cwd);
+		if (val) {
+			highlightAfterChange = val;
+			loadDir(parentOf(val));
+		}
 	}
 	//endregion
 	//region 顶部路径节点
@@ -1019,9 +1026,8 @@ export const createExplorerWidget = (fs, cwd) => {
 		}
 
 		const save = () => {
-			if (!save2) return;
 			input.disabled = true;
-			save2();
+			save2?.();
 			save2 = null;
 		}
 
@@ -1133,21 +1139,32 @@ export const createExplorerWidget = (fs, cwd) => {
 		}
 	}
 
+	let uploadPromise = Promise.resolve();
+
 	/** @param {File[]} files */
-	async function uploadFiles(files) {
-		const resolve = createNameConflictResolver();
-		const [enqueue, flush] = createAsyncQueue(4);
-		for (const f of files) {
-			await enqueue(() => startUpload(f, resolve(f.name)));
-		}
-		await flush();
+	function uploadFiles(files) {
+		uploadPromise = uploadPromise.then(async () => {
+			const resolve = createNameConflictResolver();
+			const [enqueue, flush] = createAsyncQueue(4);
+			const state = $state("上传中");
+			let uploaded = 0;
+			const toast = mdiToast(toastDiv, state, 'info', -1);
+			for (const f of files) {
+				const name = resolve(f.name);
+				await enqueue(() => startUpload(f, name, () => {
+					state.value = '上传进度' + ++uploaded + '/' + files.length;
+				}));
+			}
+			await flush();
+			toast();
+		})
 	}
 
 	/**
 	 * @param {File} f
 	 * @param {string} name
 	 */
-	async function startUpload(f, name) {
+	async function startUpload(f, name, onOK) {
 		const cancel = new AbortController();
 		const signal = cancel.signal;
 
@@ -1180,9 +1197,7 @@ export const createExplorerWidget = (fs, cwd) => {
 			p = call('writeRaw', { path: target, content: f, signal });
 		}
 
-		return p.then(() => {
-			mdiToast(toastDiv, '上传成功：' + name, 'ok')
-		}, (err) => {
+		return p.then(onOK, (err) => {
 			mdiToast(toastDiv, '上传失败：' + name + ' — ' + err.message, 'err')
 		}).finally(() => {
 			highlightAfterChange = new Set([...selection].map(e => e.path));
@@ -1220,11 +1235,83 @@ export const createExplorerWidget = (fs, cwd) => {
 
 	/** @param {DragEvent} ev */
 	function onDrop(ev) {
-		if (!ev.dataTransfer?.files?.length) return;
+		const items = [...ev.dataTransfer.items].filter(i => i.kind === 'file');
+		if (!items.length) return;
 		ev.preventDefault();
 		dragDepth = 0;
 		dropActive.value = false;
-		uploadFiles([...ev.dataTransfer.files]);
+
+		const entries = [];
+		const tasks = [];
+		for (const item of items) {
+			const entry = item.webkitGetAsEntry();
+			if (entry) entries.push(walkEntry(entry, '', tasks));
+		}
+
+		uploadPromise = uploadPromise.then(() => Promise.all(entries).then(async () => {
+			const resolve = createNameConflictResolver();
+			const state = $state("上传中");
+			let uploaded = 0;
+			const toast = mdiToast(toastDiv, state, 'info', -1);
+			const [enqueue, flush] = createAsyncQueue(4);
+			for (const f of tasks) {
+				let name = f.path;
+				if (!name.includes('/')) name = resolve(name);
+
+				await enqueue(() => startUpload(f.file, name, () => {
+					state.value = '上传进度' + ++uploaded + '/' + tasks.length;
+				}));
+			}
+			await flush();
+			toast();
+		}));
+
+		/**
+		 * @param {FileSystemEntry} entry
+		 * @param {string} parentPath
+		 * @param {Array} out
+		 */
+		function walkEntry(entry, parentPath, out) {
+			if (entry.isFile) {
+				return new Promise(resolve => {
+					entry.file(
+						file => {
+							out.push({ file, path: parentPath + entry.name });
+							resolve();
+						},
+						err => {
+							mdiToast(toastDiv, `读取失败 ${entry.name}: ${err.message}`, 'err');
+							resolve();
+						}
+					);
+				});
+			}
+
+			if (entry.isDirectory) {
+				return new Promise(resolve => {
+					const reader  = entry.createReader();
+					const dirPath = parentPath + entry.name + '/';
+
+					const readNext = () => {
+						reader.readEntries(
+							async batch => {
+								if (batch.length === 0) return resolve();
+								for (const child of batch) {
+									await walkEntry(child, dirPath, out);
+								}
+								readNext();
+							},
+							err => {
+								mdiToast(toastDiv, `目录读取失败 ${entry.name}: ${err.message}`, 'err');
+								resolve();
+							}
+						);
+					};
+
+					readNext();
+				});
+			}
+		}
 	}
 	//endregion
 	//region 视图(未实现) / 排序
@@ -1693,6 +1780,7 @@ export const createExplorerWidget = (fs, cwd) => {
 	$cleanup(body, () => {
 		ro.disconnect();
 		$unwatch(sorted, AS_IS);
+		document.removeEventListener('keydown', onGlobalKey);
 	});
 
 	$cleanup(body, EVENT_BUS.onoff('fileChanged', (fs1, _, path, type) => {
@@ -1714,7 +1802,10 @@ export const createExplorerWidget = (fs, cwd) => {
 
 	return {
 		element: body,
-		navigateTo: s => loadDir(myNormalizePathAllowAbsolute(s)),
+		navigateTo(cwd, highlight) {
+			loadDir(myNormalizePathAllowAbsolute(cwd));
+			highlightAfterChange = highlight;
+		},
 		/**
 		 * @param {function(menu: MenuItem[], selection: FileEntry[]): MenuItem[]} onContextMenu
 		 * @param {function(el: JSX.Element, item: FileEntry): JSX.Element} onRenderRow

@@ -13,7 +13,7 @@
 
     flex: 1;
     min-height: 0;
-    overflow: hidden;
+    overflow: clip;
 
     position: relative;
     line-height: var(--lh);
@@ -74,7 +74,7 @@
     > .-container {
         position: absolute;
         inset: 0;
-        left: var(--left);
+        margin-left: var(--left);
         overflow: auto;
         overflow-anchor: none;
         padding-top: var(--p);
@@ -83,6 +83,11 @@
         scrollbar-width: thin;
         /* FIXME 不应该引用 main.css 中的变量 */
         scrollbar-color: var(--scrollbar-thumb) transparent;
+
+        > ._vl {
+            min-width: 100%;
+            width: max-content;
+        }
 
         /** 这些 main.css 里面有了
         ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -103,22 +108,35 @@
             line-height: var(--lh);
             white-space: pre;
             margin-left: var(--p);
-
-            /* 行尾留白：让最长行末尾也能鼠标操作，不至于点到滚动条 */
-            &::after {
-                content: "";
-                display: inline-block;
-                width: 2ch;
-            }
+            display: grid;
 
             /* 选区 .-line.-sel 表示整行选择 */
-            &.-sel, .-sel {
-                background: var(--vje-sel);
+            &.-sel { background: var(--vje-sel); }
+            & > span {
+                grid-area: 1 / 1;
+
+                /* 行尾留白：让最长行末尾也能鼠标操作，不至于点到滚动条 */
+                &:last-child::after {
+                    content: "";
+                    display: inline-block;
+                    width: 2ch;
+                }
+
+                &.-sel {
+                    pointer-events: none;
+                    color: transparent;
+                    width: 100%;
+                    overflow: hidden;
+
+                    > .-i {
+                        background: var(--vje-sel);
+
+                        &.-r { width: 100%; }
+                    }
+                }
             }
-            /* 让选区没有空隙 */
             & span {
                 display: inline-block;
-                height: var(--lh);
             }
 
             /* 长行截断提示 */
@@ -130,22 +148,22 @@
             }
         }
 
+        > .-input {
+            all: unset;
+            position: absolute;
+            height: var(--lh);
+            line-height: var(--lh);
+            width: 1px;
+
+            overflow: hidden;
+            pointer-events: none;
+
+            caret-color: var(--vje-caret);
+            contain: paint;
+        }
     }
 
-    > .-input {
-        all: unset;
-        position: absolute;
-        height: var(--lh);
-        line-height: var(--lh);
-
-        overflow: hidden;
-        pointer-events: none;
-
-        caret-color: var(--vje-caret);
-        contain: paint;
-    }
-
-    &.-composing > .-input {
+    &.-composing .-input {
         background: var(--vje-bg);
     }
 }

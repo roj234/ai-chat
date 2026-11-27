@@ -13,14 +13,10 @@ const MAX_HIGHLIGHT_CHARS = 256000;
  * @param {HTMLSpanElement} node
  * @param {string} text 行文本
  * @param {?number[]} tokens 分词结果；null 表示还没算出来，按纯文本渲染
- * @param {number} selFrom 选区起点（-1 表示无选区）
- * @param {number} selTo 选区终点
  * @return {void}
  */
-export const lineDOM = (node, text, tokens, selFrom, selTo) => {
+export const lineDOM = (node, text, tokens) => {
 	node.replaceChildren();
-
-	const hasSel = selFrom >= 0 && selTo > selFrom;
 
 	if (!tokens?.length) tokens = [text.length, ''];
 
@@ -32,22 +28,8 @@ export const lineDOM = (node, text, tokens, selFrom, selTo) => {
 		const overflow = end > MAX_RENDER_CHARS;
 		if (overflow) end = MAX_RENDER_CHARS;
 
-		if (!hasSel || selTo <= start || selFrom >= end) {
-			const part = text.slice(start, end);
-			node.append(cls ? <span className={cls}>{part}</span> : part);
-		} else {
-			const a = Math.max(start, selFrom);
-			const b = Math.min(end, selTo);
-
-			const array = [];
-
-			if (a > start) array.push(text.slice(start, a));
-			array.push(<span className="-sel">{text.slice(a, b)}</span>);
-			if (b < end) array.push(text.slice(b, end))
-
-			if (cls) node.append(<span className={cls}>{array}</span>);
-			else node.append(...array);
-		}
+		const part = text.slice(start, end);
+		node.append(cls ? <span className={cls}>{part}</span> : part);
 
 		if (overflow) {
 			node.append(<span className="-trunc">… 已折叠剩余 {text.length.toLocaleString("en-US")} 字符</span>);

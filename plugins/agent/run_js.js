@@ -134,6 +134,11 @@ export const JS_HOST_MODULES = {
  * @type {Record<string, { path?: string, url?: string, description: string, k?: string, alias?: string[] }>}
  */
 export const JS_SANDBOX_MODULES = {
+	'comfy': {
+		path: 'assets/sandbox/comfy.js',
+		description: 'ComfyUI driver',
+		k: "comfy"
+	},
 	'@roj234/stream-json': {
 		path: "assets/sandbox/stream-json.js",
 		description: `Fast Streaming JSON5 Parser
@@ -351,10 +356,11 @@ export const RunJS = {
 - ES2023+, top-level await, import, import attributes and dynamic import(), no live bindings.
 - Supports CommonJS-style \`module.exports\`, extension must be \`.cjs\`.
 - Globals without import: Buffer, process, fs, crypto.subtle, CompressionStream, OffscreenCanvas, FontFace.
-- Node.js shim modules: \`fs/promises\`, \`path\`, \`url\`, no require() or sync fs methods.
+- Node.js shim modules: \`fs/promises\`, \`path\`, \`url\`, \`util\`, no require() or sync fs methods.
 - Its fs can access all VFSs, and cwd = workspace root.
 - After the module evaluated, the sandbox detaches — MUST await top-level Promises.
-- Permissions: "eval" for Function, wasm and remote import().
+- It is persistent, module will be cached, and only terminates when uncaught error, timeout or harness reset.
+- Permissions: "unsafe-eval" for eval, wasm and remote import().
 - For Uint8Array, use \`fs.writeFile(path, data, { transfer: true })\` (or appendFile) to transfer the buffer ownership for better performance. The returned promise resolves to a new Uint8Array with the same content; the original buffer becomes invalid.`,
 	parameters: {
 		type: "object",
@@ -391,7 +397,7 @@ export const RunJS = {
 			permissions: {
 				type: "array",
 				items: {
-					enum: ['eval']
+					enum: ['unsafe-eval']
 				}
 			},
 			timeout: {
@@ -425,7 +431,7 @@ export const RunJS = {
 		return par.permissions?.length ? "secure" : null;
 	},
 
-	async script({code, path, env, argv, timeout = 30, permissions, persist, thread, throw: exc }, response, conv) {
+	async script({code, path, env, argv, timeout = 30, permissions, persist = true, thread, raw }, response, conv) {
 		if (null == code) {
 			if (null == path) throw 'Neither path nor code is specified';
 			path = normalizePath(path).join('/');
@@ -457,7 +463,7 @@ export const RunJS = {
 
 			const handlers = { hostModules };
 			const realPermissions = ['fs', 'net'];
-			if (permissions?.includes('eval')) realPermissions.push('eval');
+			if (permissions?.includes('unsafe-eval')) realPermissions.push('eval');
 
 			worker = createSandbox(handlers,  realPermissions, { hostModules, name: "Aint-"+thread });
 			worker.handlers = handlers;
@@ -487,19 +493,25 @@ export const RunJS = {
 		}
 
 		// 它的存在不直接告知模型 (PTC)
-		const hostModules = worker.handlers.hostModules;
 		const endedCallbacks = new Set;
-		for (const key in JS_HOST_MODULES) hostModules.set(key, JS_HOST_MODULES[key](conv, response, endedCallbacks));
+		if (response) {
+			const hostModules = worker.handlers.hostModules;
+			for (const key in JS_HOST_MODULES) hostModules.set(key, JS_HOST_MODULES[key](conv, response, endedCallbacks));
+		}
 
 		const hangTimer = setTimeout(() => stopWorker(new DOMException(timeout.toFixed(2)+"s", "TimeoutError")), timeout * 1000);
 
 		worker.handlers.load = (path, loader, systemModule) => {
-			if (!systemModule || path.startsWith("~/")) return readFile({
-				path,
-				noTruncate: true
-			}, {}, conv).catch(e => {
-				throwDOMException("Failed to fetch module "+inspect(path)+": "+e.message)
-			});
+			if (!systemModule || path.startsWith("~/")) {
+				const idx = path.lastIndexOf("?");
+				if (idx >= 0) path = path.slice(0, idx);
+				return readFile({
+					path,
+					noTruncate: true
+				}, {}, conv).catch(e => {
+					throwDOMException("Failed to fetch module "+inspect(path)+": "+e.message)
+				});
+			}
 
 			if (aliases.has(path)) {
 				worker.handlers.log('[WARN] Builtin module '+path+' is alias, DO NOT IMPORT, THEY ARE ALREADY USABLE.');
@@ -529,8 +541,8 @@ export const RunJS = {
 
 				const url = ESM_CDN + path;
 
-				if (!permissions?.includes('eval'))
-					throwDOMException("Failed to fetch module "+inspect(url)+": Requires 'eval' permission.");
+				if (!permissions?.includes('unsafe-eval'))
+					throwDOMException("Failed to fetch module "+inspect(url)+": Requires 'unsafe-eval' permission.");
 
 				return `export * from ${JSON.stringify(url)};\nexport {default} from ${JSON.stringify(url)};`;
 			})
@@ -578,11 +590,10 @@ export const RunJS = {
 		};
 
 		const detachLogs = worker.handlers.detachLogs;
-		if (detachLogs) tail += '[WARN] After the last RunJS call returned, there were still unresolved Promises. Be sure to await all Promises!\n';
+		if (detachLogs) tail += '[WARN] After the last RunJS call returned, there were still logs printed. Be sure to await all Promises!\n';
 
 		let err = '';
 		try {
-			const reset = !persist;
 			const secrets = {
 				...config.sb_secureEnv,
 				...conv.sb_secureEnv,
@@ -596,7 +607,7 @@ export const RunJS = {
 				patterns.push(value[0] === '^' ? value : "^"+escapeRegexp(value));
 			}
 
-			await worker.initialize(reset, [patterns.length ? new RegExp(patterns.join('|')) : null, secrets]);
+			await worker.initialize(!persist, [patterns.length ? new RegExp(patterns.join('|')) : null, secrets]);
 			const v = await worker.execute(
 				path,
 				code,
@@ -605,16 +616,26 @@ export const RunJS = {
 					...conv.sb_env,
 					...secretNames,
 					...env,
-					SCRIPT_TIMEOUT: timeout * 1000
+					SCRIPT_TIMEOUT: timeout * 1000,
+					HOME: '~'
 				},
 				argv
 			);
-			if (v !== undefined) worker.handlers.log(inspect(v));
 
 			// TODO 任务管理器
 			obj.destroyTimeout = setTimeout(stopWorker, 610000);
+
+			if (raw) {
+				return {
+					log: getLog(),
+					value: v,
+					stop: stopWorker
+				};
+			} else {
+				if (v !== undefined) worker.handlers.log(inspect(v));
+			}
 		} catch (e) {
-			if (exc) {
+			if (raw) {
 				e.log = getLog();
 				throw e;
 			}
@@ -631,6 +652,7 @@ export const RunJS = {
 				delete handlers.load;
 				handlers.detachLogs = 0;
 				handlers.log = (log) => {
+					if (import.meta.env.DEV && log === '[DEBUG] [ie] connected.') return;
 					handlers.detachLogs ++;
 					console.log('[RunJS]', log);
 				}
@@ -638,7 +660,7 @@ export const RunJS = {
 			}
 		}
 
-		return (getLog()+err) || (exc ? '' : '[No console output] (Hint: Have you awaited top-level Promise?)');
+		return (getLog()+err) || '[No console output] (Hint: Have you awaited top-level Promise?)';
 	},
 
 	undo(ctx, conv, tc) {
@@ -688,7 +710,7 @@ export const SearchModules = {
 		if (!keys.length) return `No module found.
 Try directly import npm packages:
   import z from "zod@3";  import "lodash/merge";  import {x} from "@scope/pkg";
-Remote imports need permissions: ["eval"].`;
+Remote imports need permissions: ["unsafe-eval"].`;
 
 		return `Found ${keys.length} modules.
 ---

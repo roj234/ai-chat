@@ -117,6 +117,8 @@ export const openFileEditor = async (fs, path, editable, language) => {
 		id: "editor "+encodeURI(vfsIdentity(fs[FS_SOURCE])+path),
 		icon: <i className={"ri-file-3-line"}/>,
 		title: path,
+		width: 800,
+		height: 900,
 		actions: <>
 			<button className="ri-reset-left-line ghost" disabled={() => !editorState.canUndo()} title="撤销" onClick={() => editor.undo()}/>
 			<button className="ri-reset-right-line ghost" disabled={() => !editorState.canRedo()} title="重做" onClick={() => editor.redo()}/>

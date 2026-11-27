@@ -162,6 +162,7 @@ async function createSubagent(par, response, conv, tools) {
 	let hasFileSystem;
 	let systemPrompt = '';
 	let _skills;
+	let disableTools;
 
 	const promptType = par.promptType;
 	let promptValue = par.prompt;
@@ -204,6 +205,7 @@ async function createSubagent(par, response, conv, tools) {
 
 		let {
 			tools: tools1, model = 'inherit',
+			disableTools: dt,
 			maxToolTurns, maxTurns,
 			redirect, mounts, skills,
 			mcpServers,
@@ -214,6 +216,11 @@ async function createSubagent(par, response, conv, tools) {
 
 		const error = validateAndShowError(info, schema.$defs.AgentDefinition);
 		if (error) throw "Agent definition format error:\n"+error;
+
+		if (dt) {
+			if (typeof dt === 'string') dt = dt.split(" ");
+			disableTools = dt;
+		}
 
 		if (prefixMessages) messages.unshift(...prefixMessages);
 
@@ -343,6 +350,7 @@ async function createSubagent(par, response, conv, tools) {
 			throw "Tool "+JSON.stringify(t)+" not found";
 		}
 
+		if (disableTools?.includes(t)) continue;
 		if (isInheritedTools && noInherit.has(t)) continue;
 		if (reg.requireUI) {
 			if (isInheritedTools) continue;
@@ -507,10 +515,10 @@ export const subagentLoopWrapper = ctx => {
 							timeout: 60,
 							persist: true,
 							thread: agent.id+"-"+redir.path,
-							throw: true
+							raw: true
 						}, {}, findConversation(agent.meta.owner));
 
-						promises.push(p.then(log => log && ping(log), e => {
+						promises.push(p.then(({log}) => log && ping(log), e => {
 							if (e?.name !== RETRY_ERROR) return ping(e.log+"\n\nScript error:\n"+prettyError(e));
 
 							return injectMessages(agent, {
@@ -857,10 +865,8 @@ Available agent definitions:
 			}
 		}
 
-		await loadDefinition("agents");
-		if (conv.mnt?.["skills"]) {
-			await loadDefinition("~/skills/agents");
-		}
+		if (conv.fs_type) await loadDefinition("agents");
+		if (conv.mnt?.skills) await loadDefinition("~/skills/agents");
 		await finish();
 
 		sortable.sort((a, b) => stringCompare(a.name, b.name)).forEach(metadata => {
@@ -876,21 +882,14 @@ Available agent definitions:
 	return agentCache;
 }
 
-registerToolset(
-	"Subagent",
-	"Create agents to autonomously execute a task and return the result.",
-	[CreateAgent, NotifyAgent, TerminateAgent, ResumeAgent, Wait],
-	{
-		default: true,
-		async systemPrompt(conv) {
-			if (!conv.activatedModules.has("Files")) return;
-
-			const agentList = (await initAgentCache(conv)).prompt;
-			return agentList;
-			//return (agentList?agentList+'\n':'')+`<agent-id>${conv.id}</agent-id>`;
-		}
+registerToolset("Subagent", "子智能体\n由其他助手处理子任务，当前助手汇总结果。", [CreateAgent, NotifyAgent, TerminateAgent, ResumeAgent, Wait], {
+	default: true,
+	async systemPrompt(conv) {
+		const agentList = (await initAgentCache(conv)).prompt;
+		return agentList;
+		//return (agentList?agentList+'\n':'')+`<agent-id>${conv.id}</agent-id>`;
 	}
-);
+});
 
 JS_HOST_MODULES["agents"] = owner => {
 	return ({

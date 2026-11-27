@@ -322,6 +322,7 @@ export const vfsDownloadMultiple = async (fs, items, archiveName) => {
 				});
 			}
 			await flush();
+			await prevWrite;
 
 			const blob = await zw.finish();
 			if (writer) {

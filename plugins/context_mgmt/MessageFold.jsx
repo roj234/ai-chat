@@ -2,7 +2,7 @@ import "./MessageFold.css";
 import {openWindow} from "/src/components/Windows.jsx";
 import {$computed, $state, $update, $vforeach, $watch, AS_IS, ref, unconscious} from "unconscious";
 import {openMenu, showToast} from "/src/components/Layer.js";
-import {messages, selectedConversation} from "/src/states.js";
+import {auxMainlyTouch, messages, selectedConversation} from "/src/states.js";
 import {markMessageDirty, updateConversation} from "/src/database.js";
 import {enableBranches} from "/src/utils/BranchManager.js";
 import {DCP_ID} from "./subjective-compaction.js";
@@ -13,7 +13,7 @@ function MessageFoldManager({conversation, messages, onChange}) {
 	/** 校验 [s, e] 是否与已有 blocks 重叠 */
 	const _overlaps = (s, e) => messages.slice(s, e+1).some(b => b.role === 'fold');
 	const _emitChange = () => onChange(conversation, messages);
-	const _toast =(msg, isError = false) => showToast(msg, isError ? 'error' : '');
+	const _toast = (msg, isError = false) => showToast(msg, isError ? 'error' : '');
 
 	/* ---------------- 渲染 ---------------- */
 
@@ -42,7 +42,7 @@ function MessageFoldManager({conversation, messages, onChange}) {
 		let showClear = true;
 
 		if (sel.start == null) {
-			hintContent = <span className="mb-hint">点选<b>起始</b>消息</span>;
+			hintContent = <span className="mb-hint">点选<b>起始</b>消息，<b>{auxMainlyTouch ? '长按': '右键'}</b>一条消息可以展开它</span>;
 			showClear = false;
 		} else if (sel.end == null) {
 			hintContent = <span className="mb-hint">已选起始 <b>#{sel.start}</b>，继续点选<b>结束</b>消息</span>;
@@ -203,7 +203,8 @@ function MessageFoldManager({conversation, messages, onChange}) {
 		}, AS_IS, {
 			onReuse(node, item, i) {
 				_renderMessages(node, i);
-			}
+			},
+			gap: 8
 		})}</div>
 		<div className="mb-select-bar">
 			{() => selectState[0]}
@@ -249,7 +250,8 @@ function MessageFoldManager({conversation, messages, onChange}) {
 			</label>
 			{$computed(() => {
 				const blocks = messages.filter(m => m.role === 'fold');
-				return `顶层压缩块: ${blocks.filter(b => !b.disabled).length} / ${blocks.length} 已节省: ${fmt(conversation[DCP_ID]?.estSaved)}`
+				const enabled = conversation[DCP_ID];
+				return `顶层压缩块: ${blocks.filter(b => !b.disabled).length} / ${blocks.length}`+(enabled?` 已主动节省: ${fmt(enabled.estSaved)}`:'');
 			}, [conversation, messages])}
 		</div>,
 		element: body

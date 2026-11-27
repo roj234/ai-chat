@@ -1,267 +1,283 @@
-import {ContentPart, getToolParameters, registerToolset} from "/src/toolset.js";
-import complete from "/media/complete.js";
+import {registerToolset} from "/src/toolset.js";
 import {GLOBAL_SETTINGS} from "/src/settings.js";
 import {config} from "/src/states.js";
 import {callCreateAudioPlayer} from "/src/utils/preview-bridge.js";
-import {isPureObject} from "unconscious";
-import {BlobImage, getRandomString, loadingBlock} from "/src/utils/utils.js";
+import {$state, unconscious} from "unconscious";
+import {BlobImage, loadingBlock, prettyError} from "/src/utils/utils.js";
 import {jsonFetch} from "/common/fetch-utils.js";
 import "./multimedia_generation.css";
+
+import {compressImage} from "/common/imate.js";
+import {createFileSystem, fileAccess, RunJS} from "../agent/index.js";
+
+import {compileWorkflow, NodeGraph, randomSeed} from "/common/comfyui.js";
+import {registerCodeBlockRenderer} from "/src/markdown/renderer.js";
+import {SHA256} from "unconscious/common/SHA256.js";
+import {base64DecodeToUint8Array, base64Encode} from "@roj234/shared/base64";
+import {inspect} from "@roj234/util-inspect";
+import {throwDOMException} from "/common/pure-utils.js";
 import {DI_settings, onLoad} from "/src/hooks.js";
-import {parseJson5} from "@roj234/stream-json";
+import {getKV, setKV} from "/src/database.js";
+import {openModal} from "/src/components/Layer.js";
+import {DocumentLink} from "../document_viewer.js";
 
-import {compressImage, limitMaxSide} from "/common/imate.js";
-import {fileAccess} from "../agent/index.js";
-import {TemplateFormatter} from "/common/template-formatter.js";
-import {normalizePath} from "@roj234/shared/path";
-import {resolvePreset} from "/src/presets.js";
+const readFile = fileAccess("readRaw");
+const writeFile = fileAccess("writeRaw");
+const deleteFile = fileAccess("delete");
 
-/**
- * 将 ComfyUI 流程模板发送至服务器并获取生成的图像 Blob
- * @param {string} endpoint
- * @param {string} template
- * @param {Record<string, any>} params
- * @returns {Promise<Blob[]>} - 返回图像的 Blob 对象
- */
-const callComfyAPI = (endpoint, template, params) => {
-	for (const name in params) params[name] = JSON.stringify(params[name]);
-	const prompt = JSON.parse(TemplateFormatter.format(template, params));
+const LONG_EDGE = 1024;
 
-	const client_id = crypto.randomUUID();
-	const ws = new WebSocket(endpoint.replace("http", "ws")+`/ws?clientId=${client_id}`);
-	ws.binaryType = 'blob';
+const BUCKETS = [
+	{ w: 1,  h: 1  },
+	{ w: 4,  h: 3  },
+	{ w: 3,  h: 2  },
+	{ w: 16, h: 9  },
+	{ w: 21, h: 9  },
+	{ w: 3,  h: 4  },
+	{ w: 2,  h: 3  },
+	{ w: 9,  h: 16 },
+].map(b => {
+	const aspect = b.w / b.h;
+	const size = b.w >= b.h
+		? { width: LONG_EDGE, height: Math.round(LONG_EDGE * b.h / b.w) }
+		: { width: Math.round(LONG_EDGE * b.w / b.h), height: LONG_EDGE };
+	return { ...b, aspect, ...size };
+});
 
-	const promise = new Promise((resolve, reject) => {
-		let promptId = null;
+/** @type {import('unconscious').Reactive<{name:string,code:string}>} */
+const COMFY_SCRIPT = $state();
 
-		ws.onopen = () => {
-			jsonFetch(`${endpoint}/prompt`, {
-				body: JSON.stringify({ prompt, client_id })
-			}).then(data => {
-				promptId = data.prompt_id;
-			}).catch(reject);
-		};
+registerCodeBlockRenderer("image", (text, language, node, is_finished, context) => {
+	if (!is_finished) return true;
+	const conv = context.conversation;
+	if (!conv?.activatedModules?.has("MultimediaGeneration")) return;
 
-		const images = [];
-		ws.onmessage = async (event) => {
-			// 处理字符串消息（状态更新）
-			if (typeof event.data === 'string') {
-				const message = JSON.parse(event.data);
+	const contentHash = base64Encode(new Uint8Array(new SHA256().update(text).digest('arraybuffer')), true);
+	const contentAddress = 'rpm/image/'+contentHash+'.webp';
 
-				if (message.type === 'execution_success') {
-					// 如果执行完成（node 为 null），则返回收集到的图片
-					if (message.data.prompt_id === promptId) {
-						if (images.length) {
-							resolve(images);
-						} else {
-							reject(new Error("任务已完成但未接收到图像数据"));
-						}
-					}
-				}
+	const m = text.match(/^\s*(\d{1,2})\s*[:：]\s*(\d{1,2})\s*\n/);
+	let w, h;
+	if (m) {
+		const a = parseInt(m[1]), b = parseInt(m[2]);
+		const r = a / b;
+
+		let bestD = Infinity;
+		for (const b of BUCKETS) {
+			const d = Math.abs(Math.log(r) - Math.log(b.aspect));
+			if (d < bestD) {
+				bestD = d;
+				w = b.width;
+				h = b.height;
 			}
-			// 处理二进制消息（图像数据）
-			else {
-				// 根据 ComfyUI 协议，前 8 个字节是类型/格式首部
-				// 对应 Python 中的 out[8:]
-				images.push(new Blob([event.data.slice(8)], { type: 'image/png' }));
-			}
-		};
-
-		ws.onerror = (error) => {
-			reject(new Error(`WebSocket 错误: ${error.message}`));
-		};
-	});
-	promise.finally(() => {
-		ws.close();
-	});
-	return promise;
-};
-
-/**
- * 调用 Stable Diffusion 标准 API (SDAPI) 生成图像
- * @param {string} endpoint
- * @param {Record<string, any>} params - 扩展参数对象 (例如 { negative_prompt: "...", steps: 25, cfg_scale: 7 })
- * @returns {Promise<Blob[]>} - 返回包含图像 base64 的数组
- */
-const callSDAPI = async (endpoint, params = {}) => {
-	const result = await jsonFetch(endpoint+`/txt2img`, { body: JSON.stringify(params) });
-	return result.images.map(b64 => {
-		const bin = atob(b64);
-		const buf = new Uint8Array(bin.length);
-		for (let j = 0; j < bin.length; j++) {
-			buf[j] = bin.charCodeAt(j);
 		}
-		return new Blob([buf], { type: 'image/png' })
-	});
-};
-
-const generateImage = (endpoint, params) => {
-	if (endpoint.endsWith("/prompt")) {
-		return callComfyAPI(new URL(endpoint).origin, config.mg_img_comfy_workflow, params);
-	} else {
-		return callSDAPI(endpoint, params);
 	}
-};
+	const prompt = m ? text.slice(m[0].length) : text;
 
-/**
- * 根据长宽比和基准像素计算分辨率
- * @param {string} ratioStr - 比例字符串, 如 "16:9"
- * @param {string} mpKey - 像素等级, 如 "2048x"
- * @returns {[number, number]} [width, height]
- */
-const calculateResolution = (ratioStr, mpKey) => {
-	const targetArea = Math.pow(parseInt(mpKey), 2);
+	const btn = <button className="ri-loop-right-line ghost" title="重新生成" disabled onClick={async() => {
+		await deleteFile({
+			path: contentAddress
+		}, {}, conv);
+		btn.disabled = true;
+		try {
+			await generate();
+		} finally {
+			btn.disabled = false;
+		}
+	}} />;
+	node.previousElementSibling.children[0].children[0].replaceWith(btn)
 
-	// 2. 解析比例
-	const [wRatio, hRatio] = ratioStr.split(':').map(Number);
-	const ratio = wRatio / hRatio;
+	node._value = text;
+	const generate = () => readFile({
+		path: contentAddress
+	}, {}, conv).catch(async error => {
+		if (!String(error).includes("o such") || !node.isConnected) throw error;
 
-	// 3. 计算原始长宽
-	// width / height = ratio  => width = height * ratio
-	// width * height = targetArea => height * ratio * height = targetArea
-	let height = Math.sqrt(targetArea / ratio);
-	let width = height * ratio;
+		const endpoint = config.mg_img_api;
+		if (!endpoint) throw '未配置图像生成API';
 
-	return limitMaxSide(width, height, 2048);
-};
+		node.replaceChildren(loadingBlock("图像生成中……"));
 
-const binaryWrite = fileAccess("writeRaw");
-
-/**
- * @type {AiChat.FunctionTool}
- */
-const Draw = {
-	name: "Draw",
-	description: "Generate image from text.",
-	parameters: {
-		type: "object",
-		properties: {
-			prompt: {
-				type: "string",
-				description: "高度详细的自然语言提示词，包含主体、环境、构图、光影及艺术风格等。建议至少250字",
-			},
-			aspectRatio: {
-				type: "string",
-				pattern: "^\\d{1,2}:\\d{1,2}$",
-				example: ["1:1", "4:3", "16:9"],
-			},
-			longEdge: {
-				type: "integer",
-				minimum: 512,
-				maximum: 2048,
-			},
-			saveTo: {
-				type: "string",
-				description: "保存目录。省略时只展示给用户和你，不落磁盘",
-			},
-			options: {
-				type: "object",
-				description: "根据要求附加。"
-			}
-		},
-		required: ["prompt", "aspectRatio", "longEdge"]
-	},
-
-	script: ({ prompt, aspectRatio, longEdge, options, saveTo }, context, conv) => {
-		const [width, height] = calculateResolution(aspectRatio, longEdge);
-
-		const seed = new Uint8Array(4);
-		crypto.getRandomValues(seed);
-
-		return generateImage(config.mg_img_api, {
-			sampler_name: "Euler",
-			cfg_scale: 1,
-			steps: 8,
-			negativePrompt: '',
-			seed: new DataView(seed.buffer).getInt32(0),
+		const params = {
+			seed: randomSeed(),
 			prompt,
-			longEdge,
-			width,
-			height,
-			...options
-		}).then(async images => {
-			complete();
+			width: w,
+			height: h
+		};
 
-			// TODO 如果保存到文件，就不要再留一份Blob
-			context.images = images;
+		let blob;
 
-			let basePath = saveTo && normalizePath(saveTo+'/'+getRandomString(4)).join('/');
-			const result = new ContentPart();
-			const blob = images[0];
+		if (endpoint.endsWith("/prompt")) {
+			const code = unconscious(COMFY_SCRIPT);
+			if (!code) throw '未配置ComfyUI工作流';
+			const {log, value} = await RunJS.script({
+				code: code.code+`(${JSON.stringify(endpoint.slice(0, -7))}, ${JSON.stringify(params)});`,
+				timeout: 120,
+				thread: conv.id+"-drawer",
+				raw: true
+			}, null, conv);
 
-			if (images.length > 1) {
-				await Promise.all(images.map((blob, i) => binaryWrite({
-					path: `${basePath}-${i}.png`,
-					content: blob
-				}, context, conv)));
-				result.text("All "+images.length+" images saved to `"+basePath+"-N.png`");
-			} else {
-				basePath += ".png";
-				await binaryWrite({
-					path: basePath,
-					content: blob
-				}, context, conv);
-				result.text("Image saved to `"+basePath+"`");
-			}
-
-			const cfg = await resolvePreset(conv);
-			if (cfg.modalities.includes("image")) result.image(await compressImage(blob, cfg));
-
-			return result;
-		});
-	},
-
-	renderer(ctx, is_frozen, tc) {
-		if (ctx.success === false) {
-
-		} else if (ctx.images) {
-			return (
-				<div className="generated-image">
-					<BlobImage src={ctx.images[0]}/>
-					<div className="hint">{getToolParameters(ctx, tc).prompt}</div>
-					<div>{/* padding */}</div>
-				</div>
-			);
+			blob = value;
 		} else {
-			return loadingBlock("图像生成中……");
+			const result = await jsonFetch(endpoint+`/txt2img`, { body: JSON.stringify(params) });
+			blob = new Blob([base64DecodeToUint8Array(result.images[0])], { type: 'image/png' });
+		}
+
+		const compressed = await compressImage(blob, {
+			imageLongLimit: 1024,
+			imageSizeLimit: 0.3,
+			imageAllowWebp: true
+		})
+
+		await writeFile({
+			path: contentAddress,
+			content: compressed
+		}, {}, conv);
+
+		return compressed;
+	}).then(blob => {
+		node.replaceChildren(<div className="row">
+			<BlobImage src={blob}/>
+			<div className="hint">{prompt}</div>
+		</div>);
+	}, err => {
+		node.replaceChildren(<div className="error">渲染失败：{prettyError(err)}</div>);
+	});
+
+	generate().then(() => btn.disabled = false);
+});
+
+const makeComfyScript = workflow => {
+	const code = compileWorkflow(JSON.parse(workflow));
+	const graph = new NodeGraph(Function('g', code));
+
+	const test = (id, node, property) => {
+		try {
+			graph.get(node, property);
+			options[id] = [typeof node === 'string' ? graph.find(node) : node, property];
+			return true;
+		} catch {}
+
+		return false;
+	}
+
+	const options = {};
+
+	test('prompt', 'Prompt', 'value');
+	test('prompt', 'Prompt', 'text');
+	test('seed', 'Seed', 'value');
+	test('width', 'Width', 'value');
+	test('height', 'Height', 'value');
+
+	const nodes = graph.nodes;
+	for (let i = 0; i < nodes.length; i++) {
+		const node = nodes[i];
+		const type = node.type;
+		if (!options.prompt) {
+			if (/TextEncode/.test(type)) {
+				for (const k of ['prompt', 'text', 'text_g', 'positive']) {
+					if (test('prompt', i, k)) break;
+				}
+			} else if ('My_LoraInPrompt' === type) {
+				test('prompt', i, 'text');
+			}
+		}
+		if (!options.seed) {
+			if (/^K?Sampler|^RandomNoise$/.test(type)) {
+				test('seed', i, 'seed');
+				test('seed', i, 'noise_seed');
+			}
+		}
+		if (!options.width || !options.height) {
+			if (/^Empty.*Latent/.test(type)) {
+				test('width', i, 'width');
+				test('height', i, 'height');
+			}
 		}
 	}
-};
 
-/**
- * @type {AiChat.FunctionTool}
- */
-const ListVoices = {
-	name: "ListVoices",
-	description: "List available voices",
-	script: async () => {
-		const voices = await jsonFetch(config.mg_tts_api+'/voices');
-		return "当前存在的音色: \n\n"+voices.map(n => n.name+": "+n.description).join("\n\n");
-	},
-};
+	const errors = [];
 
-/**
- * @type {AiChat.FunctionTool}
- */
-const Say = {
-	name: "Say",
-	description: "Generate speech from text",
-	parameters: {
-		type: "object",
-		properties: {
-			voice: { type: "string", },
-			text: { type: "string", },
-			language: {
-				enum: ["Chinese", "English", "Japanese"],
-				default: "Chinese"
-			},
-		},
-		required: ["voice", "text"]
-	},
+	if (!options.prompt) {
+		errors.push('新建一个 PrimitiveString 节点，标题改成 Prompt，连到文本编码器的 prompt');
+	}
+	if (!options.seed) {
+		errors.push('新建一个 PrimitiveInt 节点，标题改成 Seed，连到采样器的 seed');
+	}
+	if (!options.width) {
+		errors.push('新建一个 PrimitiveInt 节点，标题改成 Width，连到 LatentImage 的 width');
+	}
+	if (!options.height) {
+		errors.push('新建一个 PrimitiveInt 节点，标题改成 Height，连到 LatentImage 的 height');
+	}
 
-	interactive: true,
-	script: async ({ text, language, voice }, context) => {
-		const response = await fetch(config.mg_tts_api+'/audio/speech', {
+	try {
+		const obj = graph.toJSON();
+		if (options.prompt && !obj[options.prompt[0]]) errors.push('Prompt 没有接到输出');
+		if (options.seed && !obj[options.seed[0]]) errors.push('Seed 没有接到输出');
+		if (options.width && !obj[options.width[0]]) errors.push('Width 没有接到输出');
+		if (options.height && !obj[options.height[0]]) errors.push('Height 没有接到输出');
+	} catch (e) {
+		errors.push('图构造失败: '+prettyError(e));
+	}
+
+	if (errors.length) throwDOMException(errors.join('\n\n'));
+
+	return `
+import {comfy,NodeGraph,randomSeed}from'comfy';
+const OPTIONS=${inspect(options)};
+const GRAPH=g=>{${code}};
+return (async (url, opt) => {
+  const graph = new NodeGraph(GRAPH);
+  opt.seed ??= randomSeed();
+
+  for (const key of Object.keys(opt)) {
+    const map = OPTIONS[key];
+    graph.set(map[0], map[1], opt[key]);
+  }
+
+  const client = comfy(url);
+  const task = await client.submit(graph);
+  const images = await task.done;
+  return await images[0].get();
+})`;
+}
+
+/*registerDataImportHandler('application/json', (d, multiple, name) => {
+	if (typeof d.id === 'string' && typeof d.revision === 'number' && typeof d.last_node_id === 'number' && typeof d.last_link_id === 'number' && Array.isArray(d.nodes)) {
+		const file = new File([`export const graph = cg => {\n${compileWorkflow(d)}}`], name.slice(0, name.length-2));
+		const dom = <a onClick={() => downloadFile(file)}>点击下载 {file.name}</a>;
+		openWindow({
+			id: "comfyGraphResult",
+			title: "ComfyUI转换结果",
+			height: 200,
+			width: 280,
+			element: () => <div className="col" />
+		}).element.append(dom);
+		return true;
+	}
+})*/
+
+const lameUrl = import.meta.env.DEV ? new URL('/assets/lame.min.mjs', import.meta.url).href : './lame.min.mjs';
+
+registerCodeBlockRenderer("voice", (text, language, node, is_finished, context) => {
+	if (!is_finished) return true;
+	const conv = context.conversation;
+	if (!conv?.activatedModules?.has("MultimediaGeneration")) return;
+
+	const contentHash = base64Encode(new Uint8Array(new SHA256().update(text).digest('arraybuffer')), true);
+	const contentAddress = 'rpm/voice/'+contentHash+'.webm';
+
+	const [voice, prompt] = text.split('\n', 2);
+
+	readFile({
+		path: contentAddress
+	}, {}, conv).catch(async error => {
+		node.replaceChildren(loadingBlock("音频生成中……"));
+
+		const endpoint = config.mg_tts_api;
+		if (!endpoint) throw '未配置语音生成API';
+
+		const r = await fetch(endpoint+'/audio/speech', {
 			method: 'POST',
 			headers: {'Content-Type': 'application/json'},
 			body: JSON.stringify({
@@ -273,150 +289,99 @@ const Say = {
 			})
 		});
 
-		if (!response.ok) {
-			let message = await response.text();
+		if (!r.ok) {
+			let message = await r.text();
 			try {
 				message = JSON.parse(message);
 			} catch {}
 			throw new Error(message);
 		}
 
-		const blob = await response.blob();
-		context.audios = [blob];
+		const audio = await r.blob();
 
-		complete();
-		return 'Speech generated';
-	},
+		const compressed = audio;
 
-	renderer(context, is_frozen) {
-		if (!context.audios) return loadingBlock("音频生成中……");
-		return callCreateAudioPlayer(context.audios[0]);
-	},
-};
+		await writeFile({
+			path: contentAddress,
+			content: compressed
+		}, {}, conv);
 
-/**
- * @type {AiChat.FunctionTool}
- */
-const DesignVoice = {
-	name: "DesignVoice",
-	description: "Create new voice from text and instruction",
-	parameters: {
-		type: "object",
-		properties: {
-			name: { type: "string" },
-			language: {
-				enum: ["Chinese", "English", "Japanese"],
-				description: "该音色主要使用的语言",
-				default: "Chinese"
-			},
-			referenceText: {
-				type: "string",
-				description: "充分体现音色特征、3-5秒左右的一句能发音的话。参考示例，不包含无关描写、引号等",
-				example: [
-					"哥哥，你回来啦，人家等了你好久好久了，要抱抱！",
-					"H-hey! You dropped your... uh... calculus notebook? I mean, I think it's yours? Maybe?"
-				]
-			},
-			instruct: {
-				type: "string",
-				description: "一句简短的情感与风格指令。描述语速、语气、情感等非文字特征。参考示例，不包含无关描写",
-				example: [
-					"体现撒娇稚嫩的萝莉女声，音调偏高且起伏明显，营造出黏人、做作又刻意卖萌的听觉效果",
-					"Speak in an incredulous tone, but with a hint of panic beginning to creep into your voice.",
-					"Male, 17 years old, tenor range, gaining confidence - deeper breath support now, though vowels still tighten when nervous"
-				]
-			}
-		},
-		required: ["name", "language", "referenceText", "instruct"]
-	},
+		return compressed;
+	}).then(blob => {
+		node.replaceChildren(<div className="row">
+			{callCreateAudioPlayer(blob)}
+			<div className="hint">{prompt}</div>
+		</div>);
+	}, err => {
+		node.replaceChildren(<div className="error">渲染失败：{prettyError(err)}</div>)
+	});
+});
 
-	async script({name, language, referenceText, instruct}, context) {
-		const result = await jsonFetch(config.mg_tts_api+'/voices/create', {
-			body: JSON.stringify({ name, language, ref_text: referenceText, instruct })
-		});
-		return 'Voice '+result.name+' created.';
+
+const MyControl = ({accept, state, id}) => <div className="choice-scroll radio row">
+	<label className="btn chip" class:active={state}>
+		{() => unconscious(state) ? "更换" : "上传"}
+		<input type={"file"} accept={accept} style={"display:none"}
+			   onChange={({target}) => {
+				   const file = target.files[0];
+				   target.value = "";
+				   file.text().then(makeComfyScript).then(code => setKV(id, state.value = {name:file.name,code:code})).catch(e => {
+					   openModal({
+						   title: '工作流导入失败',
+						   message: prettyError(e)
+					   })
+				   });
+			   }}/>
+	</label>
+	<button className="btn danger" disabled={() => !unconscious(state)} style="border-radius:0" onClick={() => {
+		setKV(id, state.value = undefined);
+	}}>清除
+	</button>
+	<span style="margin-left:8px">{() => state.name}</span>
+</div>
+
+const DATALIST_ID = "DL-imageApiProvider";
+GLOBAL_SETTINGS.push({
+	id: "mg_img_api",
+	_tab: "tools",
+	name: "-- MG - 角色扮演和类似用途的内联媒体资源生成 v3.0 --\n\n图像生成API",
+	type: "input",
+	pattern: /^https?:\/\/.+(?:\/sdapi\/v1|\/prompt)$/,
+	placeholder: "SD 兼容或 ComfyUI prompt API"
+},{
+	_tab: "tools",
+	name: <>ComfyUI 工作流<span className="spacer" /><DocumentLink href="documents/tts.md">文档</DocumentLink></>,
+	title: "使用 Export 而不是 Export (API) 从 ComfyUI 导出",
+	type: "element",
+	element: <MyControl accept="*.json" state={COMFY_SCRIPT} id="mg|comfy-script" />,
+},{
+	id: "mg_tts_base",
+	_tab: "tools",
+	name: <>语音生成API (OpenAI兼容)<span className="spacer" /><a href="https://github.com/roj234/qwen3-audio.cpp"><i className="ri-external-link-line" />服务端</a></>,
+	type: "input",
+	pattern: /^https?:\/\/.+(\/v1)$/,
+	placeholder: "http://localhost:1/v1"
+},{
+	id: "mg_tts_key",
+	_tab: "tools",
+	name: "语音生成API密钥",
+	type: "secret",
+});
+
+registerToolset("MultimediaGeneration", "角色扮演和类似用途的内联媒体资源生成", [], {
+	async onActivated(conv) {
+		await createFileSystem(conv);
+		return [];
 	}
-}
+});
 
-export const registerMultimediaGeneration = () => {
-	const DATALIST_ID = "DL-imageApiProvider";
-	GLOBAL_SETTINGS.push({
-		id: "mg_img_api",
-		_tab: "tools",
-		name: "[MultimediaGeneration] v2.0 (弃用)\n\n图像生成API",
-		type: "input",
-		pattern: /^https?:\/\/.+(?:\/sdapi\/v1|\/prompt)$/,
-		placeholder: "SD 兼容或 ComfyUI prompt API"
-	},{
-		id: "mg_img_comfy_workflow",
-		_tab: "tools",
-		name: "ComfyUI工作流模板",
-		type: "textbox",
-		placeholder: `使用 Export (API) 从 ComfyUI 导出的工作流 JSON 文本
-必须将输出连接到 Save to WebSocket 节点
-需要将宽高种子等替换为 {{width}} 占位符，列表如下:
-width height
-prompt negative_prompt seed
-sampler_name cfg_scale steps
-`,
-		pattern(value) {
-			if (!value.includes("SaveImageWebsocket")) return "不支持的工作流";
-			let data = parseJson5(value.replaceAll(/{{[a-z_]+}}/g, "0"));
-			if (!isPureObject(data)) return "必须是JSON对象";
-			return [value];
-		}
-	},{
-		id: "mg_tts_api",
-		_tab: "tools",
-		name: <>语音生成API<span className={"spacer"} /><a href={"https://github.com/roj234/qwen3-audio.cpp"}>服务端</a></>,
-		type: "input",
-		pattern: /^https?:\/\/.+(\/v1)$/,
-		placeholder: "http://localhost:1/v1"
-	});
+onLoad(() => {
+	getKV("mg|comfy-script", COMFY_SCRIPT);
 
-	registerToolset(
-		"MultimediaGeneration",
-		"Generate image, audio and speech from text instructions.",
-		[Draw, ListVoices, DesignVoice, Say],
-		{
-			depend: ['Files'],
-			systemPrompt(conv) {
-				let fsType = conv.fs_type;
-				const tools = conv.tools;
-				const activatedModules = conv.activatedModules;
-				const addTools = tool => tools.add(tool.name);
-				const removeTools = tool => tools.delete(tool.name);
-
-				let prompt = '';
-
-				const hasImageGen = config.mg_img_api;
-				const imageGenTools = [Draw];
-				if (hasImageGen) {
-					imageGenTools.forEach(addTools);
-				} else {
-					imageGenTools.forEach(removeTools);
-					prompt += "Image generation: not configured.\n";
-				}
-
-				const hasVoiceGen = config.mg_tts_api;
-				const voiceGenTools = [ListVoices, DesignVoice, Say];
-				if (hasVoiceGen) {
-					voiceGenTools.forEach(addTools);
-				} else {
-					voiceGenTools.forEach(removeTools);
-					prompt += "TTS: not configured.\n";
-				}
-
-				return prompt && ("<AIGC-info>\n"+prompt+"</AIGC-info>");
-			},
-		});
-
-	onLoad(() => {
-		const owner = DI_settings.byId('mg_img_api');
-		owner.append(<datalist id={DATALIST_ID}>
-			<option value={"http://127.0.0.1:8188/prompt"} label={"ComfyUI 默认"}/>
-			<option value={"http://127.0.0.1:1234/sdapi/v1"} label={"Stable-diffusion.cpp 默认"}/>
-		</datalist>);
-		owner.children[0].setAttribute("list", DATALIST_ID);
-	});
-};
+	const owner = DI_settings.byId('mg_img_api');
+	owner.append(<datalist id={DATALIST_ID}>
+		<option value={"http://127.0.0.1:8188/prompt"} label={"ComfyUI"}/>
+		<option value={"http://127.0.0.1:1234/sdapi/v1"} label={"Stable-diffusion.cpp"}/>
+	</datalist>);
+	owner.children[0].setAttribute("list", DATALIST_ID);
+});

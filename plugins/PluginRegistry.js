@@ -54,8 +54,6 @@ import "./tools/memories.js";
 import "./tools/followupSuggestions.js";
 // 图表
 import "./tools/charts.js";
-// 上下文占用
-import "./tools/context_usage.js";
 // 角色扮演工具
 import "./rp_kit/interactive_simulation.js";
 // 预装管线（？）
@@ -66,7 +64,6 @@ import "./time-sense.js";
 // 内联代码的可选插件
 import {registerConfigSync} from "./configSync.js";
 import {registerMermaidRenderer} from "./mermaid.js";
-import {registerMultimediaGeneration} from "./tools/multimedia_generation.js";
 import {registerRemoteControl} from "./remoteControl.js";
 
 // 插件注册表
@@ -108,9 +105,9 @@ const plugins = [
 		load: () => import("./kvcache-keepalive.js"),
 	},
 	{
-		name: "多媒体资源生成",
-		description: "提供ComfyUI/SD WebUI文生图工具，以及TTS工具（后者WIP）",
-		load: registerMultimediaGeneration
+		name: "内联多媒体生成",
+		description: "适用于角色扮演的代码块内联图像和语音生成\nAgent 生图，请直接看参考技能或文档",
+		load: () => import("./tools/multimedia_generation.js")
 	},
 	{
 		name: "本地推理扩展",

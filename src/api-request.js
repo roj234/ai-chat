@@ -70,7 +70,7 @@ import {SP_CONNECT, SP_GENERATE, SP_PREFILL, SP_RETRY, SP_WAIT} from "./componen
 import {isLlamaCppBackend, PRESET_KVS_ID, resolvePreset} from "./presets.js";
 import {expandFolds} from "./utils/BranchManager.js";
 import {lockConversation, unlockConversation} from "./conversation-lock.js";
-import {abortable, sleep} from "/common/pure-utils.js";
+import {abortable, randomUUID, sleep} from "/common/pure-utils.js";
 import {resolvePlaceholder} from "./utils/placeholder.js";
 
 /**
@@ -193,6 +193,7 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 	if (cfg) cfg = { ...convCombined, ...cfg };
 	else cfg = convCombined;
 
+	const markdownRendererOptions = { conversation };
 	let markdownRenderer = createMarkdownStream();
 	let updateCount = 0;
 	let lastDetails;
@@ -208,7 +209,7 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 		const content = obj.content;
 
 		try {
-			markdownRenderer(isThinking ? content : schemaPreprocess(content), container, isThinking ? DONT_PARSE_HTML_IN_THINKING : null);
+			markdownRenderer(isThinking ? content : schemaPreprocess(content), container, isThinking ? DONT_PARSE_HTML_IN_THINKING : markdownRendererOptions);
 		} catch (e) {
 			console.error(e);
 			showToast("Markdown更新出错\n"+prettyError(e), 'error');
@@ -1264,7 +1265,7 @@ async function buildCompletionPayload(
 	}
 
 	{
-		if (config.generateTitle === 'ds' && !conversation.title) {
+		if (config.generateTitle === 'ds' && !conversation.title && config.model.includes('deepseek')) {
 			body.title = { enabled: true };
 		}
 	}
@@ -1429,7 +1430,7 @@ async function buildCompletionPayload(
 	}
 
 	{
-		const getUserId = () => config.userId || (config.userId = crypto.randomUUID());
+		const getUserId = () => config.userId ||= randomUUID();
 
 		const userIdField = config.userIdField;
 		if (userIdField) {

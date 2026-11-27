@@ -8,6 +8,9 @@
     to{opacity:1;transform:none;}
 }
 
+:not(.msg > .body) > .md {
+    --bar-height: 0;
+}
 
 .code-block {
     position: relative; /* 为右上角悬浮做绝对定位基准 */

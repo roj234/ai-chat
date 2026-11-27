@@ -247,14 +247,16 @@ const chunkRenderer = m => {
 				let assistantKey = item.key;
 				if (Array.isArray(assistantKey)) assistantKey = assistantKey[0];
 				if (typeof text !== 'string') return createBlobDisplay(text, "ri-file-text-line");
+
+				const opt = { conversation: unconscious(selectedConversation) };
 				return config.pausePolicy === PP_UNATTENDED ? <details _key={assistantKey} className="md" onToggle.once={e => {
 					const self = e.currentTarget;
 					if (self.childNodes.length === 1) {
-						renderMarkdownToElement(self, item.text);
+						renderMarkdownToElement(self, item.text, opt);
 					}
 				}}>
 					<summary>已折叠 Markdown</summary>
-				</details> : renderMarkdownToElement(<div _key={assistantKey} className="md"/>, text);
+				</details> : renderMarkdownToElement(<div _key={assistantKey} className="md"/>, text, opt);
 			}
 			case "images":
 				if (isEditing(m.key)) {

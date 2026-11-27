@@ -371,18 +371,12 @@ export function writeJPEG(data, comment) {
 	return result;
 }
 
-export function limitMaxSide(width, height, maxSide) {
-	if (width > maxSide || height > maxSide) {
-		if (width > height) {
-			height = (height / width) * maxSide;
-			width = maxSide;
-		} else {
-			width = (width / height) * maxSide;
-			height = maxSide;
-		}
-	}
-	return [width, height];
-}
+const fit = (w, h, maxPixels) => {
+	let scale = 1;
+	scale = Math.min(scale, Math.sqrt(maxPixels / (w * h)));
+	if (scale >= 1) return [w, h];
+	return [Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))];
+};
 
 /**
  * 压缩图片
@@ -391,20 +385,23 @@ export function limitMaxSide(width, height, maxSide) {
  * @returns {Promise<Blob>} - 返回压缩后的 JPEG Blob
  */
 export const compressImage = async (blob, cfg) => {
-	let quality = 0.85;
-	const maxSide = cfg.imageLongLimit;
+	const maxPixels = Math.pow(cfg.imageLongLimit, 2);
 	const maxSize = Math.round(cfg.imageSizeLimit * 1048576);
 
 	let {width, height, type} = await parseImageMeta(blob);
-	if (type !== 'bmp' && width <= maxSide && height <= maxSide && blob.size <= maxSize) return blob;
+	if (type !== 'bmp' && width * height <= maxPixels && blob.size <= maxSize) return blob;
 
-	[width, height] = limitMaxSide(width, height, maxSide);
+	[width, height] = fit(width, height, maxPixels);
 
 	const canvas = new OffscreenCanvas(width, height);
 	const ctx = canvas.getContext('2d');
 
-	ctx.fillStyle = '#FFFFFF';
-	ctx.fillRect(0, 0, width, height);
+	const webp = cfg.imageAllowWebp;
+	if (!webp) {
+		ctx.fillStyle = '#FFFFFF';
+		ctx.fillRect(0, 0, width, height);
+	}
+	let quality = 0.85;
 
 	const imageBitmap = await createImageBitmap(blob);
 	ctx.drawImage(imageBitmap, 0, 0, width, height);
@@ -412,7 +409,7 @@ export const compressImage = async (blob, cfg) => {
 
 	for (; ;) {
 		let result = await canvas.convertToBlob({
-			type: cfg.imageAllowWebp ? 'image/webp' : 'image/jpeg',
+			type: webp ? 'image/webp' : 'image/jpeg',
 			quality
 		});
 

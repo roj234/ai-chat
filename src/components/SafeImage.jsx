@@ -1,9 +1,10 @@
-import {$state, unconscious} from "unconscious";
+import {$cleanup, $state, unconscious} from "unconscious";
 
 import "./SafeImage.css";
 import {isLanAddress} from "/common/isLanAddress.js";
 import {loadingBlock, prettyError} from "../utils/utils.js";
 import {EVENT_BUS} from "../states.js";
+import {callPreviewImage} from "../utils/preview-bridge.js";
 
 const whiteList = new Set([
 	"img.shields.io",
@@ -22,7 +23,7 @@ export function SafeImage({src, title = "", external, fs}) {
 	const state = $state("");
 	let image, error;
 
-	return <div>
+	return <div className="safe-image">
 		{() => {
 			let url = unconscious(src);
 
@@ -84,13 +85,15 @@ export function SafeImage({src, title = "", external, fs}) {
 					src={typeof url === 'string' ? url : url.toUrl()} title={title}
 					onLoad={() => {
 						state.value = "loaded";
-						url.revokeUrl?.();
+						url.revokeUrl?.()
 					}}
 					onError={() => {
 						state.value = "error";
 						url.revokeUrl?.();
 					}}
-				/>
+					onClick={() => callPreviewImage(url)}
+				/>;
+				$cleanup(image, () => url.revokeUrl?.());
 
 				return loadingBlock("图像加载中……");
 			}

@@ -8,7 +8,7 @@ const customCodeRenderer = {};
 /**
  *
  * @param {string} type
- * @param {function(code: string, language: string, node: HTMLElement, is_finished: boolean): void} htmlGenerator
+ * @param {function(code: string, language: string, node: HTMLElement, is_finished: boolean, context: Object): void} htmlGenerator
  */
 export const registerCodeBlockRenderer = (type, htmlGenerator) => customCodeRenderer[type] = htmlGenerator;
 
@@ -141,7 +141,7 @@ export function createMarkdownRenderer(root, options = {}) {
 
 				if (!options.noHighlight) {
 					const render = customCodeRenderer[language] || highlight;
-					render(code, language, node, true);
+					render(code, language, node, true, options);
 				} else if (!options.stream) {
 					node.textContent = code;
 				}
@@ -198,7 +198,7 @@ export function createMarkdownRenderer(root, options = {}) {
 					let language = node.lang;
 					const ccr = customCodeRenderer[language];
 					if (ccr) {
-						if (ccr(code, language, node, false)) {
+						if (ccr(code, language, node, false, options)) {
 							break;
 						} else {
 							return;
@@ -253,6 +253,10 @@ export function createMarkdownRenderer(root, options = {}) {
 						if (!options.trusted)
 							node.prepend(<i className="ri-external-link-line" />)
 					} else if (!options.external) {
+						const scheme = /^([a-z]+):\/\//i.exec(value)?.[1];
+						if (scheme && scheme.toLowerCase() !== 'file') {
+							if (EVENT_BUS.post(['mdURI', scheme], value, node, options.fs)) return;
+						}
 						node.style.cursor = 'pointer';
 						node.addEventListener('click', () => EVENT_BUS.post(['viewFile'], (options.base||'')+value, node, options.fs));
 						return;

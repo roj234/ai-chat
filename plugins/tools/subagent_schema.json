@@ -22,6 +22,9 @@
         "tools": {
           "$ref": "#/$defs/CommaListOrArray"
         },
+        "disableTools": {
+          "$ref": "#/$defs/CommaListOrArray"
+        },
         "skills": {
           "$ref": "#/$defs/CommaListOrArray"
         },

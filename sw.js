@@ -126,7 +126,7 @@ const handleVfsRequest = async (request, event) => {
 			headers.set('Authorization', 'Bearer '+vfs.pat);
 		}
 
-		const url = new URL(vfs.uri+"readRaw?path="+parts.join('/'));
+		const url = new URL(vfs.uri+"readRaw?path="+parts.join('/'), location.href);
 
 		const root = params[1];
 		if (root) url.searchParams.set('root', root);

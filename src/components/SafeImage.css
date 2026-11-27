@@ -1,4 +1,13 @@
 
+.safe-image {
+    display: flex;
+    justify-content: center;
+
+    & img {
+        max-height: min(500px, 50vh);
+    }
+}
+
 .my-box {
     display: flex;
     align-items: center;
@@ -6,7 +15,9 @@
     padding: var(--spacing-xs) var(--spacing-sm);
     background: var(--safe-image-subtle-bg);
     border-radius: var(--border-radius-md);
+    font-size: 14px;
     height: 40px;
+    flex: 1;
 
     & button {
         flex-shrink: 0;

@@ -151,8 +151,6 @@ export const copyCodeEventHandler = (e) => {
 	}
 };
 
-const rendererOptions = { stream: true };
-
 /**
  *
  * @param {HTMLElement} output
@@ -160,9 +158,10 @@ const rendererOptions = { stream: true };
  * @return {import("@roj234/mdstream").Parser}
  */
 export const createStreamingMarkdownParser = (output, options) => {
+	const opt = {...mdParserOptions, stream: true, ...options};
 	return createMarkdownParser(
-		createMarkdownRenderer(output, rendererOptions),
-		{...mdParserOptions, stream: true, ...options}
+		createMarkdownRenderer(output, opt),
+		opt
 	);
 };
 

@@ -439,7 +439,7 @@ export async function registerFsRoutes(router, allowExec, dataPath) {
 
 		if (ctx.req.headers['if-none-match'] === '*') {
 			if (!(await safeStat(safePath)).notExist) {
-				throw new HttpError(412, { type: "FILE_ALREADY_EXIST" });
+				throw new HttpError(412, "FILE_ALREADY_EXIST");
 			}
 		}
 

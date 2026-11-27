@@ -9,7 +9,7 @@
     display: flex;
     flex-direction: column;
 
-    & .filter {
+    .filter {
         background: var(--card);
     }
 
@@ -19,26 +19,13 @@
         padding-right: 4px;
     }
 
-
     /* 列表 */
     & > ul {
         flex: 1;
         overflow-y: auto;
         margin: 0;
         padding: 0;
-
-        &::-webkit-scrollbar {
-            width: 6px;
-        }
-
-        &::-webkit-scrollbar-track {
-            background: transparent;
-        }
-
-        &::-webkit-scrollbar-thumb {
-            background: #555;
-            border-radius: 3px;
-        }
+        scrollbar-gutter: stable;
 
         & > li, & > ._vl > li {
             border-bottom: 1px solid var(--border);
@@ -49,25 +36,26 @@
         }
     }
 
-    & .details {
+    .details {
         margin: 0 0.5rem;
     }
 
     /* 单个列表项 */
-    & .summary {
+    .summary {
         display: flex;
         align-items: center;
         gap: 0.6rem;
         padding: var(--spacing-sm) var(--spacing-lg);
+        padding-right: 4px;
 
-        & .index {
+        .index {
             color: var(--muted);
             font-size: 0.8rem;
             min-width: 1.5em;
             text-align: right;
         }
 
-        & .name {
+        .name {
             flex: 1;
             color: var(--text);
             font-size: 0.95rem;
@@ -76,31 +64,9 @@
             text-overflow: ellipsis;
         }
 
-        /* 开关 */
-        & .switch {
+        .switch {
             width: 42px;
             height: 24px;
-        }
-
-        & .slider {
-            position: absolute;
-            cursor: pointer;
-            inset: 0;
-            background: #555;
-            border-radius: 24px;
-            transition: background 0.25s;
-        }
-
-        & .slider::before {
-            content: '';
-            position: absolute;
-            height: 18px;
-            width: 18px;
-            left: 3px;
-            bottom: 3px;
-            background: #ddd;
-            border-radius: 50%;
-            transition: transform 0.25s;
         }
     }
 
@@ -112,11 +78,8 @@
         justify-content: center;
         width: 32px;
         height: 32px;
-        border: none;
-        background: transparent;
         color: var(--muted);
         border-radius: 6px;
-        cursor: pointer;
         font-size: 1.1rem;
         transition: background 0.15s, color 0.15s;
         flex-shrink: 0;

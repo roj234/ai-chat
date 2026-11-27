@@ -1,42 +1,54 @@
 
-## 生图
+# 生图 / 视频 / 歌
 
-### SD.cpp / WebUI
-图像生成API填写
-> http://127.0.0.1:1234/sdapi/v1
+多媒体生成有两种
+- 一种是基于工具的，**模型**调用脚本生成，有任务、文件、取消的概念。  
+- 另一种是给RP用的，**你**配置模型和参数，模型按要求生成markdown代码块，里面只放prompt，渲染器自动生成图片。
 
-请确认端口号正确
+## 工具调用
+
+> 首先，无论如何，你都可以让模型自己写代码。不是吗？
 
 ### ComfyUI
-图像生成API填写
-> http://127.0.0.1:8188/prompt
 
-ComfyUI 工作流需要你自己做，请参考我的示例
-```json
-{"1":{"inputs":{"unet_name":"ernie_image_fp8e4m3.safetensors","weight_dtype":"default"},"class_type":"UNETLoader"},"2":{"inputs":{"clip_name":"Ministral-3-3B-Instruct-2512-UD-Q6_K_XL.gguf","type":"flux2"},"class_type":"CLIPLoaderGGUF"},"3":{"inputs":{"lora_name":"ernie_turbo_lora_r256.safetensors","strength_model":1,"model":["1",0]},"class_type":"LoraLoaderModelOnly"},"4":{"inputs":{"text":{{prompt}},"clip":["2",0]},"class_type":"CLIPTextEncode"},"5":{"inputs":{"samples":["8",0],"vae":["7",0]},"class_type":"VAEDecode"},"6":{"inputs":{"width":{{width}},"height":{{height}},"batch_size":{{batch_size}}},"class_type":"EmptyFlux2LatentImage"},"7":{"inputs":{"vae_name":"flux.2_vae_small_decoder.safetensors"},"class_type":"VAELoader"},"8":{"inputs":{"seed":{{seed}},"steps":8,"cfg":1,"sampler_name":"euler","scheduler":"simple","denoise":1,"model":["3",0],"positive":["4",0],"negative":["10",0],"latent_image":["6",0]},"class_type":"KSampler"},"9":{"inputs":{"images":["5",0]},"class_type":"SaveImageWebsocket"},"10":{"inputs":{"conditioning":["4",0]},"class_type":"ConditioningZeroOut"}}
+本项目的 ComfyUI 驱动模块在 `/common/comfyui.js`，有[类型定义](../files/aint-comfy/comfy.d.ts)，在沙箱内可以模块 `comfy` 导入。
+
+详见[指南](../files/aint-comfy/SKILL.md)
+
+
+### SD.cpp / WebUI / 其它
+
+直接让模型写脚本，反正都是解析参数再 fetch 几十行
+
+沙箱里面现在有 `util.parseArg` 用
+
+## RP
+
+相关实现位于 `plugins/tools/multimedia_generation.js` 
+它注册了两个自定义 code fence 渲染器，处理这两种代码块：
+
+````
+
+```image
+[可选:长宽比]
+提示词
 ```
-如何制作：
-1. 工作流中，**必须**使用官方的 `Save to WebSocket` 节点，而不是`保存到文件`节点
-2. 使用 `Export (API)` 导出
-3. 把工作流中的种子、提示词、尺寸等参数替换为 `{{变量}}` 格式
-   - 很明显，这一步要求你懂得如何编辑JSON
 
-## 语音
-> 目前只支持 Qwen3 TTS 和我的后端
+```voice
+音色
+需要朗读的文本
+```
 
-### 准备服务
+````
 
-[首先下载服务端](https://github.com/roj234/qwen3-audio.cpp)  
-算了以后再说，好麻烦我不想写  
-首先你要下载 llvm-mingw 和 llama.cpp 然后编译一下  
-然后你可能要用我的 aimake 项目编译 llama.cpp
+生成是声明式的，不是命令式的：模型写下“此处应有一张图”，代码负责把它变成图。模型不承担任务状态、文件路径、失败重试。
+> 当然，你可以点击图片右上角的重试按钮。  
 
-### 准备模型
+脚本还注册了「MultimediaGeneration」工具集，它不包含系统提示词，也不向模型暴露任何工具，
+它的目的是让你（用户）初始化工作区挂载，以缓存生成的图片
 
-HF 上面下载 然后用我的转换器转换一下
+语音生成使用 OpenAI 兼容 `/audio/speech` 端点
 
-### API 规范
-参考服务端（`qwen3-tts-server.py`）  
-或者自己看 `txt2any.js`
-
-> 以后再写。。
+> 可以试试这个：[qwen3-audio.cpp](https://github.com/roj234/qwen3-audio.cpp)  
+> 不过我 C++ 水平很菜，它只能跑 BF16 / F16  
+> 但是，audio.cpp 是静态编译，一个exe几百MB，我无法接受。

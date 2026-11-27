@@ -14,7 +14,7 @@ import {AS_IS} from "@roj234/shared";
  */
 
 const TAB = "\t";
-const WORD_BREAK = new Set(" \t\r\n,:\"'[]{}()=;".split(""));
+const WORD_BREAK = new Set(" \t\r\n,:\"'`[]{}()=;");
 
 /** 窗口上沿往上带这么多行上下文 */
 const HL_CONTEXT = 5;
@@ -339,7 +339,7 @@ export const TextEditor = (props) => {
 		if (end === 0 && el.isConnected) return requestAnimationFrame(syncGutter);
 
 		const top = scrollEl.scrollTop;
-		shadeEl.style.display = top > 0 ? 'block' : '';
+		shadeEl.style.display = top > vPadding ? 'block' : '';
 
 		const key = start+":"+end+":"+top+":"+errorLine;
 		if (key === gutterKey) return;
@@ -349,7 +349,7 @@ export const TextEditor = (props) => {
 			let i = start + 1;
 			let s = String(i);
 			while (i < end) s += '\n' + ++i;
-			gutterInner.textContent = s;
+			if (gutterInner.textContent !== s) gutterInner.textContent = s;
 			gutterInner.style.transform = `translateY(${start * LH - top}px)`;
 		} else {
 			gutterInner.replaceChildren();
@@ -374,14 +374,31 @@ export const TextEditor = (props) => {
 			selTo = index === selectTo.line ? selectTo.ch : line.text.length;
 		}
 
-		if (node._tk !== line.tokens || node._from !== selFrom || node._to !== selTo) {
+		if (node._tk !== line.tokens) {
 			node._tk = line.tokens;
-			node._from = selFrom;
-			node._to = selTo;
-			lineDOM(node.firstElementChild, line.text, line.tokens, selFrom, selTo);
+			node._from = -1; // force update
+			lineDOM(node.lastElementChild, line.text, line.tokens);
 		}
 
-		node.classList.toggle("-sel", isSelected && index > selectFrom.line && index < selectTo.line);
+		const covered = isSelected && index > selectFrom.line && index < selectTo.line;
+
+		if (node._from !== selFrom || node._to !== selTo) {
+			node._from = selFrom;
+			node._to = selTo;
+
+			const text = line.text;
+
+			let prev = node.firstElementChild.matches(".-sel");
+			if (prev) node.firstElementChild.remove();
+			if (!covered) {
+				const rightmost = selTo === text.length && index < selectTo.line;
+				if (rightmost || selFrom !== selTo) {
+					node.prepend(<span className="-sel">{text.slice(0, selFrom)}<span className={"-i"+(rightmost ? ' -r' : '')}>{rightmost ? " " :text.slice(selFrom, selTo)}</span></span>);
+				}
+			}
+		}
+
+		node.classList.toggle("-sel", covered);
 		node.classList.toggle("-hl", index === errorLine);
 	};
 
@@ -392,7 +409,7 @@ export const TextEditor = (props) => {
 
 	/** 行内字符偏移 -> 屏幕 x */
 	const caretXOfNode = (node, ch) => {
-		const code = node.firstElementChild;
+		const code = node.lastElementChild;
 		const box = code.getBoundingClientRect();
 		if (ch <= 0) return box.left;
 		// 行内容还没同步（改完之后的新行节点）时不要返回行首，那会让光标跳到行开头
@@ -425,15 +442,18 @@ export const TextEditor = (props) => {
 			caretContentX = caretXOfNode(node, head.ch) - box.left + scrollEl.scrollLeft;
 		}
 		return {
-			x: caretContentX - scrollEl.scrollLeft + gutterWidth,
-			y: topOfLine(head.line) - scrollEl.scrollTop,
+			x: caretContentX,
+			y: topOfLine(head.line),
 		};
 	};
 
 	const syncCaret = () => {
 		const p = caretPoint();
-		// 实验得出，这2px没有为什么
-		inputEl.style = p ? `left:${p.x}px;top:${p.y}px` : "";
+		const style = inputEl.style;
+		if (p) {
+			style.left = p.x+'px';
+			style.top = p.y+'px';
+		}
 	};
 
 	const scrollVertically = () => {
@@ -536,7 +556,7 @@ export const TextEditor = (props) => {
 		vl._height = doc.lines.length * LH;
 	};
 
-	const applyChange = (a, b, text, mergeKind) => {
+	const applyChange = (a, b, text, mergeKind, keepSelection) => {
 		const before = {anchor: clonePos(anchor), head: clonePos(head)};
 
 		const res = doc.replace(a, b, text);
@@ -549,9 +569,11 @@ export const TextEditor = (props) => {
 		docVer++;
 		markDirty(res.index);
 
-		anchor = clonePos(after);
-		head = clonePos(after);
-		preferredCh = after.ch;
+		if (!keepSelection) {
+			anchor = clonePos(after);
+			head = clonePos(after);
+			preferredCh = after.ch;
+		}
 
 		history.push({
 			a: clonePos(a),
@@ -559,7 +581,7 @@ export const TextEditor = (props) => {
 			removed: res.removed,
 			inserted: text,
 			before,
-			after: {anchor: clonePos(anchor), head: clonePos(head)},
+			after: keepSelection ? before : {anchor: clonePos(anchor), head: clonePos(head)},
 		}, mergeKind);
 
 		structureChanged(res);
@@ -602,8 +624,10 @@ export const TextEditor = (props) => {
 		if (readOnly || !text) return;
 		const [a, b] = getSelection();
 
+		let keepSelection = false;
 		let insert = text;
 		let mergeKind = null;
+		codeEditHandler:
 		if (text === "\n") {
 			if (indentUnit === null) detectIndentUnit();
 			const lineText = doc.lines[a.line].text;
@@ -613,9 +637,26 @@ export const TextEditor = (props) => {
 			if (prev === "{" || prev === "[") base += indentUnit;
 			insert = "\n" + base;
 		} else if (text.length === 1) {
+			if (isSelected && text === TAB) {
+				if (indentUnit === null) detectIndentUnit();
+				a.ch = 0;
+				b.ch = doc.lines[b.line].text.length;
+				insert = getSelectedText().split('\n').map(s => indentUnit + s).join('\n');
+				keepSelection = true;
+				break codeEditHandler;
+			} else if (!isSelected && (text === ']' || text === '}') && a.ch > 0 && a.line > 0) {
+				debugger;
+				const regExp = new RegExp(`^\s{${a.ch}}(?:$|\S)`);
+				if (regExp.test(doc.lines[a.line].text) && regExp.test(doc.lines[a.line - 1].text)) {
+					if (indentUnit === null) detectIndentUnit();
+					a.ch -= indentUnit.length;
+					break codeEditHandler;
+				}
+			}
+
 			mergeKind = "type";
 		}
-		applyChange(a, b, insert, mergeKind);
+		applyChange(a, b, insert, mergeKind, keepSelection);
 	};
 
 	const deleteRange = (a, b, kind) => {
@@ -770,15 +811,16 @@ export const TextEditor = (props) => {
 	const moveVertical = (delta, extend) => {
 		const last = doc.lines.length - 1;
 		let line = head.line + delta;
-		let ch = Math.min(preferredCh, doc.lines[line].text.length);
+		let ch;
 
 		if (line < 0) {
 			line = 0;
 			ch = 0;
-		}
-		else if (line > last) {
+		} else if (line > last) {
 			line = last;
 			ch = doc.lines[line].text.length;
+		} else {
+			ch = Math.min(preferredCh, doc.lines[line].text.length - 1);
 		}
 
 		moveTo({line, ch}, extend, true);
@@ -845,7 +887,7 @@ export const TextEditor = (props) => {
 			if (lineNode) {
 				const index = lineNode[INDEX];
 				const len = doc.lines[index].text.length;
-				const ch = offsetInCode(lineNode.firstElementChild, range[0], range[1], len, cx);
+				const ch = offsetInCode(lineNode.lastElementChild, range[0], range[1], len, cx);
 				return {line: index, ch: Math.max(0, Math.min(ch, len))};
 			}
 		}
@@ -859,7 +901,7 @@ export const TextEditor = (props) => {
 			return {line: last, ch: doc.lines[last].text.length};
 		}
 		const node = vl.getValue(index);
-		if (node && cx < node.firstElementChild.getBoundingClientRect().left) return {line: index, ch: 0};
+		if (node && cx < node.lastElementChild.getBoundingClientRect().left) return {line: index, ch: 0};
 		return {line: index, ch: doc.lines[index].text.length};
 	};
 
@@ -1023,7 +1065,7 @@ export const TextEditor = (props) => {
 				break;
 			case "Tab":
 				if (readOnly) return;
-				 insertText(TAB);
+				insertText(TAB);
 				break;
 			case "Escape":
 				focus();
@@ -1034,9 +1076,9 @@ export const TextEditor = (props) => {
 				const lower = key.toLowerCase();
 				switch (lower) {
 					default: return;
-					case "a": return selectAll();
-					case "z": return shift ? redo() : undo();
-					case "y": return redo();
+					case "a": selectAll(); break;
+					case "z": shift ? redo() : undo(); break;
+					case "y": redo(); break;
 					case "g":
 						openModal({
 							title: "Go to line:column",
@@ -1167,60 +1209,60 @@ export const TextEditor = (props) => {
 			syncCaret();
 			// 不清 hlTriggerCount，保证至少 500ms 高亮一次，避免连续滚动时完全不高亮
 			scheduleHighlight();
-		}} />
+		}}>
+			<textarea className="-input" ref={inputEl} spellCheck={false} autoCapitalize={"off"} autoCorrect={"off"} wrap={"off"}
+				onKeyDown={onKeyDown}
+
+				onInput={(ev) => {
+					if (ev.isComposing) {
+						inputEl.style.width = (inputEl.scrollWidth)+"px";
+						return;
+					}
+					const value = inputEl.value;
+					if (!value) return;
+					inputEl.value = "";
+					if (readOnly) return;
+					insertText(value);
+				}}
+				onCompositionStart={() => {
+					el.classList.add('-composing');
+				}}
+				onCompositionEnd={(ev) => {
+					el.classList.remove('-composing');
+					inputEl.style.width = "";
+					const value = inputEl.value || ev.data;
+					inputEl.value = "";
+					if (!readOnly && value) insertText(value);
+				}}
+
+				onCopy={(ev) => {
+					const text = getSelectedText();
+					if (!text) return;
+					ev.preventDefault();
+					ev.clipboardData?.setData("text/plain", text);
+				}}
+				onCut={(ev) => {
+					if (readOnly) return;
+					const text = getSelectedText();
+					if (!text) return;
+					ev.preventDefault();
+					ev.clipboardData?.setData("text/plain", text);
+					const [a, b] = getSelection();
+					deleteRange(a, b, null);
+				}}
+				onPaste={(ev) => {
+					if (readOnly) return;
+					ev.preventDefault();
+					const text = ev.clipboardData?.getData("text/plain");
+					if (!text) return;
+					insertText(normalizeLineTerminator(text));
+				}}
+
+				onFocus={() => el.classList.add("-focused")}
+				onBlur={() => el.classList.remove("-focused")}
+			/>
+		</div>
 		<div className="-empty" ref={phEl}>{placeholder}</div>
-		<textarea className="-input" ref={inputEl} spellCheck={false} autoCapitalize={"off"} autoCorrect={"off"} wrap={"off"}
-			onKeyDown={onKeyDown}
-
-			onInput={(ev) => {
-				if (ev.isComposing) {
-					inputEl.style.width = "1px";
-					inputEl.style.width = (inputEl.scrollWidth)+"px";
-					return;
-				}
-				const value = inputEl.value;
-				if (!value) return;
-				inputEl.value = "";
-				if (readOnly) return;
-				insertText(value);
-			}}
-			onCompositionStart={() => {
-				el.classList.add('-composing');
-			}}
-			onCompositionEnd={(ev) => {
-				el.classList.remove('-composing');
-				inputEl.style.width = "";
-				const value = inputEl.value || ev.data;
-				inputEl.value = "";
-				if (!readOnly && value) insertText(value);
-			}}
-
-			onCopy={(ev) => {
-				const text = getSelectedText();
-				if (!text) return;
-				ev.preventDefault();
-				ev.clipboardData?.setData("text/plain", text);
-			}}
-			onCut={(ev) => {
-				if (readOnly) return;
-				const text = getSelectedText();
-				if (!text) return;
-				ev.preventDefault();
-				ev.clipboardData?.setData("text/plain", text);
-				const [a, b] = getSelection();
-				deleteRange(a, b, null);
-			}}
-			onPaste={(ev) => {
-				if (readOnly) return;
-				ev.preventDefault();
-				const text = ev.clipboardData?.getData("text/plain");
-				if (!text) return;
-				insertText(normalizeLineTerminator(text));
-			}}
-
-			onFocus={() => el.classList.add("-focused")}
-			onBlur={() => el.classList.remove("-focused")}
-		/>
 	</div>;
 
 	let selfVisible, pendingUpdate;

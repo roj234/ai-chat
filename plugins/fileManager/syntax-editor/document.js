@@ -199,6 +199,7 @@ export class History {
 			if (entry.inserted.indexOf("\n") >= 0) return false;
 			if (!samePos(entry.a, advancePos(prev.a, prev.inserted))) return false;
 			prev.inserted += entry.inserted;
+			prev.b = entry.b;
 			prev.after = entry.after;
 			return true;
 		}
@@ -209,18 +210,22 @@ export class History {
 			prev.a = entry.a;
 			prev.removed = entry.removed + prev.removed;
 			prev.before = entry.before;
+			prev.after = entry.after;
 			return true;
 		}
 		if (kind === "del") {
 			if (prev.inserted || entry.inserted) return false;
 			if (!samePos(entry.a, prev.a)) return false;
 			prev.removed += entry.removed;
+			prev.b = entry.b;
+			prev.after = entry.after;
 			return true;
 		}
 		return false;
 	}
 
 	undo() {
+		this.#lastTime = 0;
 		return this.undoStack.pop();
 	}
 
@@ -233,6 +238,7 @@ export class History {
 	}
 
 	pushUndo(entry) {
+		this.#lastTime = 0;
 		this.undoStack.push(entry);
 	}
 }

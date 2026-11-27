@@ -59,6 +59,7 @@ export async function xhrUpload(file, url, headers = {}, signal, onProgress) {
 		const blob = file.slice(offset, end);
 
 		let xhr;
+		let st;
 		try {
 			xhr = await new Promise((resolve, reject) => {
 				const xhr = new XMLHttpRequest();
@@ -71,14 +72,17 @@ export async function xhrUpload(file, url, headers = {}, signal, onProgress) {
 				for (const k in headers) xhr.setRequestHeader(k, headers[k]);
 
 				// 约 64 KiB/s 的悲观下限
-				xhr.timeout = Math.ceil(blob.size / (64 * 1024)) * 1000;
+				xhr.timeout = Math.max(Math.ceil(blob.size / (64 * 1024)) * 1000, 10000);
 
 				xhr.upload.onprogress = e => {
 					if (!e.lengthComputable) return;
 					chunkFin = e.loaded;
 					onProgress((allFin + chunkFin) / file.size);
 				};
-				xhr.onload = () => resolve(xhr);
+				xhr.onload = () => {
+					st = xhr.status;
+					resolve(xhr);
+				};
 				xhr.onerror = () => reject(new DOMException('', 'NetworkError'));
 				xhr.ontimeout = () => reject(new DOMException('', 'TimeoutError'));
 				xhr.onabort = () => reject(signal.reason);
@@ -87,12 +91,14 @@ export async function xhrUpload(file, url, headers = {}, signal, onProgress) {
 				xhr.send(blob);
 			});
 		} catch (e) {
-			if (signal.aborted || ++attempt > MAX_RETRY) throw e;
-			await abortable(sleep(getDelay(attempt)), signal);
-			continue;
+			if (e.name !== 'TimeoutError' || !chunkFin) {
+				if (signal.aborted || ++attempt > MAX_RETRY) throw e;
+				await abortable(sleep(getDelay(attempt)), signal);
+				continue;
+			}
+			st = 200;
 		}
 
-		const st = xhr.status;
 		if (st >= 200 && st < 300) {
 			allFin += chunkFin;
 			chunkFin = 0;

@@ -64,10 +64,10 @@ export const Wait = {
 
 	script({ duration, until, label }, response, conv, toolName, message)  {
 		// 异步消息
-		if (response.deadline != null) {
+		if (response.deadline != null || conv.pendingMessages) {
 			let reason = '';
 			if (!(TIMEOUT in response)) {
-				reason = " (by=harness restart)";
+				reason = " (Note: harness was restarted in the duration)";
 			} else {
 				if (response[LOCKED]) {
 					unlockConversation(conv.id);
@@ -142,7 +142,7 @@ export const Wait = {
 		const el = (<div className="rp-timer"><div className="pbar" style={timing} /></div>);
 
 		const left = deadline - now;
-		if (left > 0) {
+		if (left > 0 && !conv.pendingMessages) {
 			if (null == response[TIMEOUT]) {
 				const timer = setTimeout(onFinish, left);
 				$cleanup(el, () => {clearTimeout(timer);});

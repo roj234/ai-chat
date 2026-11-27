@@ -15,14 +15,6 @@ import {escapeHtmlAttr} from "@roj234/shared/strings";
 
 export const DCP_ID = "ContextCompression";
 
-/**
- * @param {AiChat.Conversation} conv
- */
-const getState = conv => (conv[DCP_ID] ??= {
-	estSaved: 0,
-	nudgeCounter: 0,
-});
-
 const pad3 = n => String(n).padStart(3, '0')
 
 function computeIds(path) {
@@ -248,8 +240,10 @@ const messageListHandler = {
 }
 const VFSRoot = new NestedMap();
 
-registerToolset(DCP_ID, "主动上下文管理\n使用 /dcp ui 打开配置界面", [Compress, Marker], {
-	hidden: 'manual',
+registerToolset(DCP_ID, "允许模型主动管理上下文\n" +
+	"[/ctx](cmd://ctx) 打开编辑器，你可以编辑或压缩上下文。\n" +
+	"`/compact` 让模型压缩当前上下文。\n" +
+	"关闭后，仍可点击或输入上述命令。", [Compress, Marker], {
 	systemPrompt: `<context-management>
 Use \`Compress\` tool to replace stale conversation ranges with dense summaries.
 
@@ -300,10 +294,15 @@ It is our responsibility to keep a sharp, high-quality context window.
 </context-management>`,
 	onActivated(conv) {
 		registerRole(conv);
+		conv[DCP_ID] ??= {
+			estSaved: 0,
+			nudgeCounter: 0,
+		};
 		return [Compress, Marker];
 	},
 	onDeactivated(conv) {
 		unregisterRole(conv);
+		delete conv[DCP_ID];
 		delete conv.mnt?.['history'];
 	}
 })
@@ -324,7 +323,7 @@ onConversationLoaded((conv, path, messages) => {
 
 MessageRoles[DCP_ID] = {
 	async preprocess(self, messages, conv) {
-		const state = getState(conv);
+		const state = conv[DCP_ID];
 		if (!state) return;
 
 		const output = messages.map(m => ({...m}));

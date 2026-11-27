@@ -1,10 +1,14 @@
-.generated-image {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+pre[lang="image"] {
+    background: transparent;
+    border: none;
+
+    .row {
+        justify-content: center;
+    }
 
     & img {
         border-radius: 8px;
-        max-width: 100%;
+        max-height: min(500px, 50vh);
+        cursor: zoom-in;
     }
 }

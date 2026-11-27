@@ -30,7 +30,7 @@ import {prettyError} from "/src/utils/utils.js";
 import {parseGlobPattern} from "/common/fs-glob.js";
 import {EVENT_BUS} from "/src/states.js";
 import {SHA256} from "unconscious/common/SHA256.js";
-import {sleep, throttledPromiseLast} from "/common/pure-utils.js";
+import {randomUUID, sleep, throttledPromiseLast} from "/common/pure-utils.js";
 import {ImagePane} from "/src/components/ImagePane.jsx";
 import {closeMenu, openMenu, showToast} from "/src/components/Layer.js";
 import {NestedMap} from "unconscious/common/NestedMap.js";
@@ -314,7 +314,15 @@ const createVCSDialog = (conv) => {
 		return state ? state.v?.mode || 'm' : '';
 	}
 
+	let isFocused;
+	let focusCallback;
+
 	return {
+		onFocus(focused) {
+			isFocused = focused;
+			focusCallback?.(focused);
+		},
+
 		actions: <div className="vfs-title">
 			<div className="row">
 				挂载点
@@ -371,6 +379,10 @@ const createVCSDialog = (conv) => {
 				if (handled) {
 					return handled.then(async ([s]) => {
 						await changes.promise;
+
+						focusCallback?.(false);
+						focusCallback = s.onFocus;
+						focusCallback(isFocused);
 
 						const o = s._on((menu, items) => {
 							if (items.length === 1) {
@@ -465,7 +477,7 @@ const showDiff = (callVCS, selectedFile, newWindow) => {
 	const s = openWindow({
 		width: 600,
 		height: 600,
-		id: "vcs-diff :"+(newWindow ? crypto.randomUUID() : ''),
+		id: "vcs-diff :"+(newWindow ? randomUUID() : ''),
 		icon: <i className="ri-git-pull-request-line" />,
 		element: (s) => createDiffWidget(s.call = $state(), s.file = $state(""))
 	});

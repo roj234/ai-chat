@@ -163,6 +163,10 @@
 	/* 上传面板 */
 	.uploads{
 		position:fixed;right:16px;bottom:46px;width:330px;z-index:50;display:flex;flex-direction:column;gap:8px;
+
+		.pct {
+			flex-shrink: 0;
+		}
 	}
 
 	.dropMask {
