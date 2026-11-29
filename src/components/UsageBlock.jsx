@@ -23,68 +23,71 @@ export const UsageBlock = (m) => {
 
 	const msgs = messages.slice(m.index, m.end_index);
 
-	// FIXME UsageBlock在finish_reason被设置后就会渲染，与api-request触发保存之间提前了一个微任务，导致getLog请求排在同一batch的最前方
+	// UsageBlock在finish_reason被设置后就会渲染，与api-request触发保存之间提前了一个微任务
 	queueMacrotask(() => {
-		const p = [];
+		// 在这个微任务中，get要排在最后，在log插入之后
+		queueMicrotask(() => {
+			const p = [];
 
-		msgs.forEach(m => {
-			if (undefined === m[LOG_CACHE]) p.push(getBillingLog(m.id).then(log => m[LOG_CACHE] = log, () => {}));
-		});
-
-		Promise.all(p).then(() => {
-			let totalInput = 0;
-			let totalCacheRead = 0;
-			let totalOutput = 0;
-			let totalReasoning = 0;
-			let totalCacheWrite = 0;
-			let totalCost = 0;
-			let totalTime = 0;
-
-			let first;
-			msgs.forEach(item => {
-				const log = item[LOG_CACHE];
-				if (!log) return;
-				if (!first) first = log;
-
-				let {
-					input_tokens = 0,
-					cached_tokens = 0,
-					output_tokens = 0,
-					reasoning_tokens = 0,
-					cache_write_tokens = 0,
-					cost = 0,
-					duration = 0
-				} = log;
-
-				duration /= 1000;
-
-				totalInput += input_tokens;
-				totalCacheRead += cached_tokens;
-				totalOutput += output_tokens;
-				totalReasoning += reasoning_tokens;
-				totalCacheWrite += cache_write_tokens;
-				totalCost += cost / LLM_COST_SCALE;
-				totalTime += duration;
+			msgs.forEach(m => {
+				if (undefined === m[LOG_CACHE]) p.push(getBillingLog(m.id).then(log => m[LOG_CACHE] = log, () => {}));
 			});
 
-			if (!first) return;
+			Promise.all(p).then(() => {
+				let totalInput = 0;
+				let totalCacheRead = 0;
+				let totalOutput = 0;
+				let totalReasoning = 0;
+				let totalCacheWrite = 0;
+				let totalCost = 0;
+				let totalTime = 0;
 
-			const tokenLines = [];
-			if (totalInput) tokenLines.push(`<i class='ri-upload-fill'></i> ${formatKM(totalInput)}`);
-			if (totalCacheRead) tokenLines.push(`<i class="ri-database-2-line"></i> ${formatKM(totalCacheRead)}`);
-			if (totalOutput) tokenLines.push(`<i class='ri-download-fill'></i> ${formatKM(totalOutput)}`);
-			if (totalReasoning) tokenLines.push(`<i class="ri-lightbulb-line"></i> ${formatKM(totalReasoning)}`);
-			if (totalCacheWrite) tokenLines.push(`<i class="ri-save-line"></i> ${formatKM(totalCacheWrite)}`);
-			const tokenLine = tokenLines.join(' ');
+				let first;
+				msgs.forEach(item => {
+					const log = item[LOG_CACHE];
+					if (!log) return;
+					if (!first) first = log;
 
-			logData.value = [
-				tokenLine,
-				totalTime,
-				totalCost,
-				first.currency,
-				totalOutput / totalTime,
-			];
-		});
+					let {
+						input_tokens = 0,
+						cached_tokens = 0,
+						output_tokens = 0,
+						reasoning_tokens = 0,
+						cache_write_tokens = 0,
+						cost = 0,
+						duration = 0
+					} = log;
+
+					duration /= 1000;
+
+					totalInput += input_tokens;
+					totalCacheRead += cached_tokens;
+					totalOutput += output_tokens;
+					totalReasoning += reasoning_tokens;
+					totalCacheWrite += cache_write_tokens;
+					totalCost += cost / LLM_COST_SCALE;
+					totalTime += duration;
+				});
+
+				if (!first) return;
+
+				const tokenLines = [];
+				if (totalInput) tokenLines.push(`<i class='ri-upload-fill'></i> ${formatKM(totalInput)}`);
+				if (totalCacheRead) tokenLines.push(`<i class="ri-database-2-line"></i> ${formatKM(totalCacheRead)}`);
+				if (totalOutput) tokenLines.push(`<i class='ri-download-fill'></i> ${formatKM(totalOutput)}`);
+				if (totalReasoning) tokenLines.push(`<i class="ri-lightbulb-line"></i> ${formatKM(totalReasoning)}`);
+				if (totalCacheWrite) tokenLines.push(`<i class="ri-save-line"></i> ${formatKM(totalCacheWrite)}`);
+				const tokenLine = tokenLines.join(' ');
+
+				logData.value = [
+					tokenLine,
+					totalTime,
+					totalCost,
+					first.currency,
+					totalOutput / totalTime,
+				];
+			});
+		})
 
 	})
 

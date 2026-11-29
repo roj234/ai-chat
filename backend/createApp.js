@@ -12,15 +12,13 @@ import {registerVectorDBRoutes} from "./routes/vectordb.js";
 import {proxyHandler, registerSSEProxyRoutes} from "./api-proxy/api-proxy-openai.js";
 
 import {
-	ALLOW_USER_NAMES,
+	ENABLE_SYNC,
 	FS_ALLOW_EXEC,
 	FS_SERVICE_PAT,
 	INTERACTIVE_LOGIN,
 	MAX_UPLOAD_SIZE,
 	PLUGINS,
-	RESTRICT_USER_CREATION,
-	WEBSOCKET_SYNC_BASE,
-	WEBSOCKET_SYNC_ENABLE
+	USER_NAMES
 } from "./config.js";
 
 import {loadUserData} from "./utils/UserManager.js";
@@ -33,6 +31,7 @@ import "./pluginApi.js";
 import {createHash} from "node:crypto";
 import {registerTerminalRoutes} from "./routes/fs/terminal.js";
 import {pathToFileURL} from "url";
+import {msgpack_schema_version} from "../common/wire-compression-schema.js";
 
 /**
  * @param router {AiChatBackend.Router}
@@ -80,8 +79,8 @@ export async function createApp(dataPath, apiPath = "api", workspacePath) {
 		const method = ctx.req.method;
 		const {userId} = ctx.params;
 		if (userId != null) {
-			if (RESTRICT_USER_CREATION ? !ALLOW_USER_NAMES.test(userId) : /[\s\\/:*?<>|.]/.test(userId)) {
-				ctx.send(403, { error: "userId is not allowed" });
+			if (!USER_NAMES.test(userId)) {
+				ctx.send(404, { error: "No such user" });
 				return true;
 			}
 
@@ -186,9 +185,10 @@ export async function createApp(dataPath, apiPath = "api", workspacePath) {
 		 * @param {AiChatBackend.RouteContext} ctx
 		 */
 		sync: (_, ctx) => {
-			if (!WEBSOCKET_SYNC_ENABLE) return null;
-			const base = WEBSOCKET_SYNC_BASE(ctx);
+			if (!ENABLE_SYNC) return null;
+			const base = '@sync';
 			const queries = [];
+			const {accept = '', ['x-sv']: x_msv} = ctx.req.headers;
 
 			const userId = ctx.params.userId;
 			if (userId) queries.push("u="+encodeURIComponent(userId));
@@ -196,6 +196,7 @@ export async function createApp(dataPath, apiPath = "api", workspacePath) {
 				capabilities: 2,
 				validUntil: Math.trunc(Date.now() / 1000) + 300
 			}));
+			if (accept.includes('application/vnd.msgpack') && x_msv === msgpack_schema_version) queries.push('m=1');
 			return base+"?"+queries.join("&");
 		},
 		version: () => [PROTOCOL_VERSION, MAX_UPLOAD_SIZE]

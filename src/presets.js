@@ -8,7 +8,7 @@ import {config, CONFIG_VERSION, EVENT_BUS, LOCKED, selectedConversation} from ".
 import {throttledPromiseLast} from "/common/pure-utils.js";
 import {Dropdown} from "./components/Dropdown.jsx";
 import {presetCategories, PROMPT_TEMPLATES} from "./settings.js";
-import {showToast, openModal} from "./components/Layer.js";
+import {openModal, showToast} from "./components/Layer.js";
 
 export const PRESET_KVS_ID = 'preset';
 
@@ -239,13 +239,6 @@ export const resolvePreset = async (conv) => {
 
 const _updateCombinedPreset = $computed(() => unconscious(selectedConversation), [selectedConversation, config], true);
 export const currentCombinedConfig = $asyncState(resolvePreset, _updateCombinedPreset);
-
-export const maxTokensClamped = $computed(() => {
-	const maxCompletionTokens = currentCombinedConfig.max_completion_tokens;
-	const v = currentCombinedConfig.maxContext;
-	if (v) return Math.min(v, maxCompletionTokens);
-	return maxCompletionTokens;
-});
 
 export const manualOverrideKeys = new Set(["think", "reasoningBudget", "reasoningEffort"]);
 

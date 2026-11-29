@@ -49,6 +49,10 @@
 
 语音生成使用 OpenAI 兼容 `/audio/speech` 端点
 
+未来我还会加内联 BGM 内联场景之类的节点……
+毕竟，我已经发现RP和RPG不是同一个东西了。
+当然，Agent永远是我框架的核心
+
 > 可以试试这个：[qwen3-audio.cpp](https://github.com/roj234/qwen3-audio.cpp)  
 > 不过我 C++ 水平很菜，它只能跑 BF16 / F16  
 > 但是，audio.cpp 是静态编译，一个exe几百MB，我无法接受。

@@ -2,7 +2,7 @@ import {DI_settings, onLoad} from "/src/hooks.js";
 import {FS_SOURCE} from "./agent/index.js";
 import {EVENT_BUS} from "/src/states.js";
 
-const internalFileSystem = {
+const DocumentFileSystem = {
 	readRaw: async ({path, stream, offset}) => {
 		const r = await fetch(path);
 		if (!offset && stream) return r;
@@ -14,10 +14,10 @@ const internalFileSystem = {
 		return stream ? new Response(blob, { headers: { 'content-length': String(blob.size) } }) : blob;
 	},
 };
-internalFileSystem[FS_SOURCE] = {fs_type: "web",fs_readonly: true};
+DocumentFileSystem[FS_SOURCE] = {fs_type: "doc",fs_readonly: true};
 
 export const DocumentLink = ({href}, children) => <a href="#" onClick.prevent={() => {
-	EVENT_BUS.post(['viewFile'], href, null, internalFileSystem);
+	EVENT_BUS.post(['viewFile'], href, null, DocumentFileSystem);
 }}>{children}</a>;
 
 onLoad(() => {

@@ -369,10 +369,13 @@ export const TextEditor = (props) => {
 	 */
 	const syncLine = (node, line, index) => {
 		let selFrom = -1, selTo = -1;
-		if (isSelected && index >= selectFrom.line && index <= selectTo.line) {
-			selFrom = index === selectFrom.line ? selectFrom.ch : 0;
-			selTo = index === selectTo.line ? selectTo.ch : line.text.length;
+		let fromLine, toLine, fullLine = false;
+		if (isSelected && index >= (fromLine = selectFrom.line) && index <= (toLine = selectTo.line)) {
+			selFrom = index === fromLine ? selectFrom.ch : 0;
+			selTo = index === toLine ? selectTo.ch : line.text.length;
+			fullLine = (index > fromLine || selFrom === 0) && (index < toLine || selTo === line.text.length);
 		}
+
 
 		if (node._tk !== line.tokens) {
 			node._tk = line.tokens;
@@ -380,7 +383,6 @@ export const TextEditor = (props) => {
 			lineDOM(node.lastElementChild, line.text, line.tokens);
 		}
 
-		const covered = isSelected && index > selectFrom.line && index < selectTo.line;
 
 		if (node._from !== selFrom || node._to !== selTo) {
 			node._from = selFrom;
@@ -390,15 +392,13 @@ export const TextEditor = (props) => {
 
 			let prev = node.firstElementChild.matches(".-sel");
 			if (prev) node.firstElementChild.remove();
-			if (!covered) {
-				const rightmost = selTo === text.length && index < selectTo.line;
-				if (rightmost || selFrom !== selTo) {
-					node.prepend(<span className="-sel">{text.slice(0, selFrom)}<span className={"-i"+(rightmost ? ' -r' : '')}>{rightmost ? " " :text.slice(selFrom, selTo)}</span></span>);
-				}
+			if (isSelected && !fullLine) {
+				const rightmost = selTo === text.length && index < toLine;
+				node.prepend(<span className="-sel">{text.slice(0, selFrom)}<span className={"-i"+(rightmost ? ' -r' : '')}>{rightmost ? " " :text.slice(selFrom, selTo)}</span></span>);
 			}
 		}
 
-		node.classList.toggle("-sel", covered);
+		node.classList.toggle("-sel", fullLine);
 		node.classList.toggle("-hl", index === errorLine);
 	};
 
@@ -645,7 +645,6 @@ export const TextEditor = (props) => {
 				keepSelection = true;
 				break codeEditHandler;
 			} else if (!isSelected && (text === ']' || text === '}') && a.ch > 0 && a.line > 0) {
-				debugger;
 				const regExp = new RegExp(`^\s{${a.ch}}(?:$|\S)`);
 				if (regExp.test(doc.lines[a.line].text) && regExp.test(doc.lines[a.line - 1].text)) {
 					if (indentUnit === null) detectIndentUnit();

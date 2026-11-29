@@ -1,5 +1,16 @@
+/**
+ * BranchManager 的不变式检查 + 随机状态机 fuzz。
+ *
+ * 本文件是纯逻辑，不碰 DOM，可以同时被：
+ * - 浏览器测试页（test/branch.test.js → testRunner）
+ * - Node 测试（test/branch.node.test.js → node:test）
+ * 导入执行。用例导出为 [fn, name] 数组，fn 返回 true 表示通过，否则抛异常。
+ *
+ * 在 Node 下运行时，`/src/utils/BranchManager.js` 的浏览器依赖（states / Layer /
+ * toolset / database / utils / pure-utils / unconscious）由 test/node/register.mjs
+ * 的 loader hook 替换成 test/node/stubs/ 下的桩。
+ */
 import {enableBranchesForTest} from "/src/utils/BranchManager.js";
-import {testRunner} from "./index.js";
 import {BRANCH_MANAGER} from "/src/states.js";
 
 const CHS = obj => Object.getOwnPropertySymbols(obj).find(s=>String(s).includes("CHILDREN"));
@@ -10,13 +21,34 @@ const idx = m => m[IDX(m)];
 const fm = m => m[FMS(m)];
 const resolveParent = (m) => idx(m) - (m.parent ?? 1);
 const isBlock = m => m?.role === 'fold';
+
+/** 是否打印 fuzz 中正常的 DOMException 提前退出（噪音很大，默认关闭） */
+let verbose = false;
+export const setVerbose = v => { verbose = v; };
+
+const counts = {earlyExit: 0};
+export const getStats = () => ({...counts});
+
 let seed = +new Date() % 100000;
+export const setSeed = v => { seed = v; };
+export const getSeed = () => seed;
 const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
 const ri = n => Math.floor(rnd() * n);
 
-function fail(msg) { console.log("FAIL:", msg); throw new Error(msg); }
+function fail(msg) { console.log("FAIL:", msg, "(seed=" + seed + ")"); throw new Error(msg + " (seed=" + seed + ")"); }
+const assert = (cond, msg) => { if (!cond) fail(msg); };
+const ids = list => list.map(m => m?.id).join(",");
 
-function validate(bm, conv, tag) {
+/** 新建一个 8 条消息的线性会话并启用分支管理器 */
+function freshManager(count = 8) {
+	const conv = {};
+	const raw = [];
+	for (let k = 0; k < count; k++) raw.push({id: k + 1, content: "msg" + (k + 1)});
+	const bm = enableBranchesForTest(conv, raw);
+	return {conv, raw, bm};
+}
+
+export function validate(bm, conv, tag) {
 	const msgs = bm.raw;
 	// 1. INDEX 一致性
 	msgs.forEach((m,i)=>{ if(idx(m)!==i) fail(tag+" INDEX mismatch at "+i); });
@@ -56,8 +88,10 @@ function validate(bm, conv, tag) {
 		}
 	}
 	// 5. leaf 存在（允许是被折叠的成员）
-	const leafMsg = msgs[conv.bm_leaf];
-	if (!leafMsg) fail(tag+" leaf OOB: "+conv.bm_leaf);
+	// deactivate() 会把 conv.bm_leaf 删掉（会话降级为线性），此时管理器仍然活着，
+	// 只是不再记录 leaf —— 后续操作会重新写回，所以这里只跳过与 leaf 相关的检查
+	const leafMsg = conv.bm_leaf == null ? null : msgs[conv.bm_leaf];
+	if (conv.bm_leaf != null && !leafMsg) fail(tag+" leaf OOB: "+conv.bm_leaf);
 	// 6. 折叠不变式：payload 栈锚定在每组的最深成员（块尾）上；payload 总数 == 活跃组数
 	let payloadCount = 0;
 	const groups = new Map(); // groupId -> members[]
@@ -96,6 +130,7 @@ function validate(bm, conv, tag) {
 		}
 	}
 	// 8. 路径结尾与 leaf 对应：leaf 可见时结尾是 leaf，被折叠时结尾是包含它的块
+	if (!leafMsg) return; // 管理器处于"降级为线性"状态（conv.bm_leaf 已被删掉），没有 leaf 可比对
 	const last = path.at(-1);
 	if (last) {
 		if (last.role === 'fold') { if (fm(last).at(-1) !== leafMsg) fail(tag+" trailing block does not start with leaf"); }
@@ -103,12 +138,8 @@ function validate(bm, conv, tag) {
 	} else if (leafMsg !== msgs[0]) fail(tag+" empty path but leaf is not root");
 }
 
-function runTrial(trial, steps = 50) {
-	const conv = {};
-	const raw = [];
-	for (let k=0;k<8;k++) raw.push({id:k+1, content:"msg"+(k+1)});
-	enableBranchesForTest(conv, raw);
-
+export function runTrial(trial, steps = 50) {
+	const {conv} = freshManager();
 	let nextId = 100;
 	let vId = -1;
 	let lastBm = conv[BRANCH_MANAGER];
@@ -188,7 +219,9 @@ function runTrial(trial, steps = 50) {
 			if (!(e instanceof DOMException))
 				fail("trial"+trial+" step"+step+" op threw: "+msg+(e.stack?"\n"+e.stack.split("\n").slice(0,4).join("\n"):""));
 			else {
-				console.log("fuzz earyl exit", msg);
+				// 预期内的拒绝（折叠虚拟消息 / 折叠范围包含分支 / 引用了已删除的消息 等）
+				counts.earlyExit++;
+				if (verbose) console.log("fuzz early exit", msg);
 				return;
 			}
 		}
@@ -198,16 +231,57 @@ function runTrial(trial, steps = 50) {
 	}
 }
 
-testRunner.push(() => {
-	for (let t=0;t<300;t++) {
-		runTrial(t);
-	}
+// ============================================================================
+// 定点回归用例（fuzz 看不到的返回值/降级状态问题）
+// ============================================================================
+
+/** pop 删掉最后一条后 inUse 变 0，deactivate() 会重建 path；不能在此基础上再 pop 一次 */
+function popAfterDeactivate() {
+	const {conv, bm} = freshManager();
+	const popped = bm.pop();
+	assert(popped?.id === 8, "pop 应返回被删除的消息 #8，实际 " + popped?.id);
+	assert(ids(bm) === "1,2,3,4,5,6,7", "pop 后 path 应是 1..7，实际 " + ids(bm));
+	assert(conv.bm_leaf == null, "pop 后应降级为线性（bm_leaf 被删除）");
+	validate(bm, conv, "pop-deactivate");
 	return true;
-}, "BranchManager fuzz test random");
-testRunner.push(() => {
-	for (let t=0;t<300;t++) {
-		seed = t*7919+13;
-		runTrial(t);
-	}
+}
+
+/** splice 必须返回真正被移除的可见消息（deactivate() 会重建 path，不能事后再从 path 里取） */
+function spliceReturnTail() {
+	const {conv, bm} = freshManager();
+	const removed = bm.splice(7, 1);
+	assert(ids(removed) === "8", "splice 尾删应返回 [#8]，实际 [" + ids(removed) + "]");
+	assert(ids(bm) === "1,2,3,4,5,6,7", "尾删后 path 应是 1..7，实际 " + ids(bm));
+	validate(bm, conv, "splice-tail");
 	return true;
-}, "BranchManager fuzz test static");
+}
+
+function spliceReturnMiddle() {
+	const {conv, bm} = freshManager();
+	const removed = bm.splice(2, 3);
+	assert(ids(removed) === "3,4,5", "splice 中删应返回 [#3,#4,#5]，实际 [" + ids(removed) + "]");
+	assert(ids(bm) === "1,2,6,7,8", "中删后 path 应是 1,2,6,7,8，实际 " + ids(bm));
+	validate(bm, conv, "splice-middle");
+	return true;
+}
+
+/** 折叠属于分支功能：deactivate() 之后必须把 bm_leaf 写回来，否则保存时会丢掉折叠信息 */
+function foldAfterDeactivate() {
+	const {conv, bm} = freshManager();
+	bm.pop();
+	assert(conv.bm_leaf == null, "pop 后应降级为线性");
+	bm.fold(0, 1, {content: "summary"});
+	assert(conv.bm_leaf != null, "折叠后应重新写回 conv.bm_leaf");
+	assert(bm[0]?.role === "fold" || bm.at(-1)?.role === "fold", "折叠后 path 里应出现折叠块");
+	validate(bm, conv, "fold-after-deactivate");
+	return true;
+}
+
+export const branchFuzzTests = [
+	[() => { for (let t = 0; t < 300; t++) runTrial(t); return true; }, "BranchManager fuzz test random"],
+	[() => { for (let t = 0; t < 300; t++) { setSeed(t * 7919 + 13); runTrial(t); } return true; }, "BranchManager fuzz test static"],
+	[popAfterDeactivate, "BranchManager pop: 降级时不会多删一条可见消息"],
+	[spliceReturnTail, "BranchManager splice: 尾删返回被移除的消息"],
+	[spliceReturnMiddle, "BranchManager splice: 中间删除返回被移除的消息"],
+	[foldAfterDeactivate, "BranchManager fold: 降级后折叠会写回 bm_leaf"],
+];

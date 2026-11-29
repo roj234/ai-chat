@@ -40,36 +40,29 @@ export const FS_COMMAND_TIMEOUT = 20;
 // ==========================================
 
 /**
- * 服务器API直连地址 (用于输入用户名)
+ * 服务器API直连地址 (填写后支持直接输入用户名，而不需要输入完整的服务器地址)
  * @example https://nas.lan/aichat/api/
  */
-export const SERVER_BASE_ADDR = ``;
+export const SERVER_BASE_ADDR = `api/`;
 
 /** 是否开启 WebSocket 状态同步 */
-export const WEBSOCKET_SYNC_ENABLE = true;
+export const ENABLE_SYNC = true;
 
 /**
- * 动态生成 WebSocket 连接地址
- * @param {AiChatBackend.RouteContext} ctx - 路由上下文
- * @returns {string} 完整的 WebSocket WS/WSS URL
+ * 用户名称限制正则
+ * 直接在括号内用竖线分隔不含特殊符号的用户名（支持中文）
+ * 例如： ^(?:user|哈基米|叮咚鸡|大狗叫)$
+ * 这样，就可以为本软件"注册"其它用户了
  */
-export const WEBSOCKET_SYNC_BASE = (ctx) => {
-	// 默认用@返回相对数据库API的地址。
-	// 你也可以返回绝对URL如 ws://${ctx.req.headers.host}/api
-	// 或相对于网页的URL（谨慎使用，不兼容安卓）
-	return `@sync`;
-};
+export const USER_NAMES = /^(?:user)$/;
 
-/** 是否开启用户名称限制 */
-export const RESTRICT_USER_CREATION = false;
+/** 管理员用户正则，匹配的用户名就是管理员 */
+export const ADMIN_NAMES = /^(?:user)$/;
 
-/** 用户名称限制正则 通常来说，你可以直接在用竖线分隔没有特殊符号的用户名 */
-export const ALLOW_USER_NAMES = /^(?:admin|user)$/;
-
-/** 管理员用户正则 */
-export const ADMIN_USER_NAMES = /^(?:admin)$/;
-
-/** 要求交互式登录（在控制台接受）并下发PAT */
+/**
+ * 要在服务器控制台输入命令或手动生成 AccessToken 才能登录
+ * 关闭时，知道用户名即可登录。
+ */
 export const INTERACTIVE_LOGIN = false;
 
 /** 只接受在这个时间后签发的PAT */
@@ -103,7 +96,7 @@ export const ENABLE_THUMBNAIL = true;
 export const PLUGINS = ['characterViewer', 'weather'];
 
 /** 允许任意源的客户端访问（发送 ACAO: *）。*/
-export const NO_CORS = RESTRICT_USER_CREATION || INTERACTIVE_LOGIN || FS_SERVICE_PAT;
+export const NO_CORS = INTERACTIVE_LOGIN || FS_SERVICE_PAT;
 
 // ==========================================
 // 4. 数据库设置
@@ -119,25 +112,13 @@ export const ENABLE_CHATROOM = true;
  */
 export const MAX_OPEN_DATABASES = 30;
 
-/**
- * 启动时执行的额外 SQLite 语句
- * 默认开启 WAL 模式以提升并发写入性能
- */
-export const STARTUP_SQL = `
-    PRAGMA journal_mode = WAL;
-    PRAGMA synchronous = NORMAL;
-`;
-
-/** 是否使用 Msgpack 替代 JSON 序列化响应（体积更小，速度更快） */
-export const RESPONSE_USE_MSGPACK_SCHEMA = true;
-
 /** 响应的 Brotli 压缩级别 (0-11) */
 export const RESPONSE_COMPRESS_LEVEL = 6;
 
 /** 触发压缩的阈值（字节）：超过此大小的数据库字段将压缩 */
 export const DB_COMPRESS_MIN_SIZE = 1024;
 
-/** 数据库的压缩级别 (0-11) */
+/** 数据库的 Brotli 压缩级别 (0-11) */
 export const DB_COMPRESS_LEVEL = 7;
 
 // ==========================================

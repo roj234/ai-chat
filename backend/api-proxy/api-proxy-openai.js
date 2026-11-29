@@ -78,6 +78,7 @@ const ONCE_KEYS = [
 	'system_fingerprint',
 	'created'
 ];
+const PASSTHROUGH_HEADERS = new Set(['content-type', 'accept', 'http-referer']);
 
 /**
  *
@@ -173,8 +174,7 @@ async function SSEHandler(logPath, apiPath, blobDir, ctx) {
 
 	const extraHeaders = {};
 	for (let key in ctx.req.headers) {
-		/// for OpenRouter attribution and/or DSH fake
-		if (key.startsWith("x-") || key === "http-referer") {
+		if (key.startsWith("x-") || PASSTHROUGH_HEADERS.has(key)) {
 			extraHeaders[key] = ctx.req.headers[key];
 		}
 	}
