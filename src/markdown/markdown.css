@@ -38,6 +38,8 @@
         border-radius: var(--border-radius-md);
         opacity: 0.6;
         transition: opacity 0.2s ease;
+        overflow: hidden;
+        max-width: 100%;
     }
 
     &.html-preview {
@@ -67,9 +69,11 @@
             display: flex;
             align-items: center;
             gap: 12px;
+            overflow: hidden;
         }
 
         .-tabs {
+            flex-shrink: 0;
             background: var(--chip-bg);
             border: 1px solid var(--border);
             border-radius: 10px;

@@ -18,6 +18,7 @@ export const SANDBOX_MODULES = [
 const SANDBOX_BUILTINS = [
 	'buffer', 'fs', 'fs/promises', 'path', 'process', 'url', 'util', 'node:*',
 	'tools',
+	'@host/*',
 	'@roj234/shared/base64',
 	'@roj234/util-inspect'
 ];

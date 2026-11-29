@@ -1,6 +1,6 @@
 import {msgpack_schema, msgpack_schema_version} from "/common/wire-compression-schema.js";
 import {constants, createBrotliCompress, createGzip} from "node:zlib";
-import {NO_CORS, RESPONSE_COMPRESS_LEVEL, RESPONSE_USE_MSGPACK_SCHEMA} from "./config.js";
+import {NO_CORS, RESPONSE_COMPRESS_LEVEL} from "./config.js";
 import {decodeMsg, encodeRawMsg} from "@roj234/msgpack";
 import {Router} from "@roj234/expresso";
 
@@ -137,7 +137,7 @@ export class App {
 
 					let outputStream = res;
 					let encoder, contentType;
-					if (RESPONSE_USE_MSGPACK_SCHEMA && accept.includes('application/vnd.msgpack') && x_msv === msgpack_schema_version) {
+					if (accept.includes('application/vnd.msgpack') && x_msv === msgpack_schema_version) {
 						encoder = (data) => encodeRawMsg(data, (buf, shared) => {
 							outputStream.write(shared ? Buffer.from(buf) : buf);
 						}, {schema: msgpack_schema});

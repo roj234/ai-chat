@@ -1,5 +1,5 @@
 import {$state, $store, $update, debugSymbol} from "unconscious";
-import {EVENT_BUS} from "/src/states.js";
+import {EVENT_BUS, onConversationLoaded} from "/src/states.js";
 import {updateConversation} from "/src/database.js";
 import {createFileSystem} from "./Mounts.js";
 import {sleep} from "/common/pure-utils.js";
@@ -18,7 +18,7 @@ const staleCallbacks = new Map;
 
 /** '响应式'更新后台进程 UI */
 export const processListVersion = $state(0);
-const touchProcessList = () => { processListVersion.value++; };
+const touchProcessList = () => $update(processListVersion);
 
 /** @type {import("unconscious").Reactive<Record<string, { [EVENTS]: [], runId: string, since: number }>>} */
 const serverStates = $store("eventIds", {}, { persist: true, deep: false });
@@ -29,7 +29,7 @@ const registerEvents = (conv, mnt, fsEvents, isNewListener) => {
 		event[FS] = mnt;
 	}
 
-	const key = JSON.stringify([mnt.fs_type, mnt.fs_server]);
+	const key = mnt.fs_type+'\0'+mnt.fs_server;
 	let state = serverStates[key];
 	if (state) {
 		if (!state[EVENTS]) {
@@ -185,18 +185,44 @@ export const dispatchProcessExit = (callback, event) => {
 	});
 };
 
-// 重新拉起轮询
-EVENT_BUS.on('convLoad', conv => {
+const convOnLoad = (conv, path) => {
 	const fsEvents = conv.fs_events;
-	if (fsEvents) registerEvents(conv, conv, fsEvents);
 	const mnt = conv.mnt;
+
+	if (path[0] === 'convSync') {
+		const unreg = (conv, mnt) => {
+			const key = mnt.fs_type+'\0'+mnt.fs_server;
+			const evts = serverStates[key]?.[EVENTS];
+			if (evts) {
+				for (let i = evts.length - 1; i >= 0; i--) {
+					const event = evts[i];
+					if (event[OWNER] === conv) {
+						evts.splice(i, 1);
+					}
+				}
+			}
+		}
+
+		unreg(conv, conv);
+		if (mnt) {
+			for (const fs of Object.values(mnt)) unreg(conv, fs);
+		}
+
+		if (path[1] === 'del') return;
+	}
+
+	if (fsEvents) registerEvents(conv, conv, fsEvents);
 	if (mnt) {
 		for (const fs of Object.values(mnt)) {
 			const fsEvents = fs.fs_events;
 			if (fsEvents) registerEvents(conv, fs, fsEvents);
 		}
 	}
-});
+}
+
+// 重新拉起轮询
+onConversationLoaded(convOnLoad);
+EVENT_BUS.on(['convSync'], convOnLoad);
 
 onLoad(() => {
 	const el = DI[DID_INPUT_BOX_POSITION];

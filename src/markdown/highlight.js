@@ -162,7 +162,7 @@ const heightCheckFunc = () => {
  * @param {boolean} is_finished
  * @return {boolean}
  */
-export const highlight = (code, language, node, is_finished) => {
+export const highlight = (code, language, node, is_finished, options) => {
 	if (!code) return true;
 	if (!node.className) node.className = "hljs";
 	if (is_finished) node.dataset.finished = '1';
@@ -200,7 +200,7 @@ export const highlight = (code, language, node, is_finished) => {
 					const codeBlock = node.parentElement;
 					const stickyBar = node.previousElementSibling;
 					const codeHeader = stickyBar.firstElementChild;
-					if (codeHeader.firstElementChild.dataset.name || language !== 'html' || (code.startsWith("<html") || code.startsWith("<!DOCTYPE"))) {
+					if (!options.noFrame && codeHeader.firstElementChild.dataset.name || language !== 'html' || (code.startsWith("<html") || code.startsWith("<!DOCTYPE"))) {
 						codeBlock.classList.add("html-preview");
 
 						codeHeader.className = "-bar";

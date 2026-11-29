@@ -414,6 +414,32 @@ export const GLOBAL_SETTINGS = [
 		}
 	},
 	{
+		_tab: "model2",
+		_group: 'model',
+		id: "toolChoiceSupport",
+		name: "工具选择能力",
+		type: "radio",
+		required: true,
+		choices: {
+			"无": 0,
+			"禁用工具": 1,
+			"指定工具": 2,
+		}
+	},
+	{
+		_tab: "model2",
+		_group: 'model',
+		id: "imageAllowWebp",
+		name: "Webp支持",
+		type: "radio",
+		required: true,
+		choices: {
+			"是": true,
+			"否": false
+		},
+		default: false
+	},
+	{
 		_tab: 'model2',
 		_group: 'model',
 		id: "additionalBody",
@@ -652,11 +678,9 @@ export const GLOBAL_SETTINGS = [
 		type: "multiple",
 		choices: {
 			"检查更新": "checkUpdate",
-			"折叠工具步骤": "combineToolCalls",
 			"生成时防止睡眠": "wakelock",
 		},
 		title: {
-			"折叠工具步骤": "使用更紧凑和带自动折叠的工具调用界面\n只能编辑合并消息的最后一条",
 			"生成时防止睡眠": "生成回复期间，阻止系统睡眠，避免生成中断",
 		}
 	},

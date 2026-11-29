@@ -332,6 +332,8 @@ export const initSync = (address) => new Promise((resolve, reject) => {
 					moved = true;
 				}
 
+				EVENT_BUS.post(['convSync', type === SYNC_CONVERSATION ? 'set' : 'del'], conv);
+
 				const isCurrent = convId === selectedConversation.id;
 				if (type === SYNC_CONVERSATION) {
 					if (moved) conversations.unshift(conv);

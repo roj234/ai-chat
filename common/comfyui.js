@@ -260,7 +260,7 @@ export class NodeGraph {
 		const fr = this.#nodes[fromNode];
 		const to = this.#nodes[toNode];
 
-		to.inputs[toName].link = [fromNode, fromId];
+		to.inputs[toName] = {link: [fromNode, fromId]};
 		//(fr.outputs[fromId].links ??= []).push([toNode, toName]);
 	}
 
@@ -658,7 +658,7 @@ class PromptClient {
 							if (!task) return;
 
 							task[1]({ status: 'cancelled' });
-							task[4](ERR('aborted', 'AbortError'));
+							task[4](task[5].aborted ?? ERR('aborted', 'AbortError'));
 							taskDone(taskId);
 						}
 						break;
@@ -679,7 +679,7 @@ class PromptClient {
 							const {node_id, prompt_id, image_type} = meta;
 
 							if (image_type.startsWith('image/')) {
-								const task = prompt_id === current?.[2]._id ? current : this.#tasks.get(prompt_id);
+								const task = prompt_id === current?.[2].id ? current : this.#tasks.get(prompt_id);
 								if (task) {
 									const isSaveNode = task[0][node_id].class_type === 'SaveImageWebsocket';
 									const image = new Blob([data.slice(8+jsonLength)], { type: image_type });
@@ -771,7 +771,7 @@ class PromptClient {
 		let cancelProgress;
 		const started = this.#started.delete(taskId);
 		const progress = {
-			_id: taskId,
+			id: taskId,
 			status: started ? 'in_progress' : 'pending',
 			fin: 0, tot: Object.keys(prompt).length,
 			nfin: 0, ntot: 0
@@ -792,7 +792,7 @@ class PromptClient {
 			const wrapped = p.catch(AS_IS).then(r => {
 				if (cancelProgress !== wrapped) return cancelProgress;
 
-				if (!this.#ws) task[4](ERR('aborted', 'AbortError'));
+				if (!this.#ws) task[4](task[5].aborted ?? ERR('aborted', 'AbortError'));
 				if (!r?.ok) {
 					delete progress[CANCEL_IN_PROGRESS];
 					cancelProgress = null;
@@ -807,7 +807,9 @@ class PromptClient {
 		const handle = {
 			id: taskId,
 			done,
-			cancel: () => {
+			cancel: (reason) => {
+				handle.aborted ??= reason;
+
 				if (cancelProgress) return cancelProgress;
 
 				let p;

@@ -1,6 +1,6 @@
 import {openModal, showToast} from "/src/components/Layer.js";
 import {highlightJsonLike} from "/src/markdown/highlight.js";
-import {$cleanup, $computed, $state, $unwatch, $update, $watch, unconscious} from "unconscious";
+import {$cleanup, $computed, $derived, $state, $unwatch, $update, $watch, unconscious} from "unconscious";
 import {VirtualList} from "unconscious/common/VirtualList.js";
 import {addMCPServer, defaultGroups, toolScriptRegistry, toolset} from "/src/toolset.js";
 import {renderMarkdownToElement} from "/src/markdown/markdown.js";
@@ -23,7 +23,7 @@ let registeredMcps;
 
 PLACEHOLDERS["mdfmt"] = `- Code fences: add \`:filename\` (e.g. \`\`\`html:index.html) to make a code block previewable/downloadable; omit it for plain snippets.`;
 
-const refreshTools = $computed(() => !selectedConversation.ready);
+const refreshTools = $derived(selectedConversation.ready);
 const currentTools = $computed(() => {
 	return Object.entries(toolset).filter(([k, v]) => v.description != null).map(([k, v]) => ({
 		name: k,
@@ -49,6 +49,7 @@ const isActivated = (conv, mod) => conv.activatedModules?.has(mod);
 const mcpChanged = () => {
 	const arr = unconscious(mcps);
 	setKV('mcps', arr.length ? arr : undefined);
+	$update(mcps);
 };
 
 /**
@@ -174,7 +175,7 @@ function createList() {
 			return item;
 		},
 		keyFunc(item) {
-			return item.name;
+			return toolset[item.name];
 		},
 		onReuse(node, item) {
 			node.firstElementChild.lastElementChild.checked = isActivated(selectedConversation, item.name);
@@ -235,6 +236,7 @@ async function addOrEditMCPServer(existed, existedIdx) {
 					"允许": true,
 					"拒绝": false,
 				},
+				default: false
 			},
 			{
 				type: "radio",

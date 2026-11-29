@@ -5,11 +5,29 @@ import {inspect} from "@roj234/util-inspect";
 import path from 'node:path';
 import {notify} from 'tools';
 
+let onDraw;
+try {
+	onDraw = (await import("@host/comfy")).onDraw;
+} catch {}
+
 // 请求白名单格式：^(?:http|ws)s?://localhost:8188/(?:prompt|ws|upload/image|view|api/(?:jobs|interrupt$))
 
 const asyncTasks = new Map();
 
 export const getTask = id => asyncTasks.get(id);
+
+export const progressUI = () => {
+	let id;
+	return (p) => {
+		id ??= p.id;
+		p.id = id;
+		onDraw(p).then(cancel => {
+			if (cancel) {
+				getTask(id)?.cancel('Aborted by user');
+			}
+		})
+	};
+}
 
 /**
  * @param {Comfy.TaskHandle} task

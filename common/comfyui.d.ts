@@ -138,7 +138,7 @@ declare global {
 
         export type ApiProgress = {
             /** 任务（prompt）id */
-            _id?: string
+            id?: string
             status: JobStatus | 'preview'
             /** `execution_start` / `execution_success` 的时间戳 */
             time?: number

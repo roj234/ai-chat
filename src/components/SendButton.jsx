@@ -1,6 +1,7 @@
 import {
 	abortCompletion,
 	inputText,
+	MessageRoles,
 	messages,
 	selectedConversation,
 	updateConversationUI,
@@ -115,7 +116,7 @@ export const createSendButton = (attachments, submitInput) => {
 			return true;
 		}
 
-		return last.role === "user";
+		return last.role === "user" || MessageRoles[last.role]?.role === 'user';
 	};
 
 	$watch([messages, abortCompletion, attachments, inputText, updateMessageUI], () => {
