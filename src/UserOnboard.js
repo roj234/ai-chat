@@ -199,7 +199,7 @@ const steps = [
 		popover: {
 			title: "模型 ID",
 			description: "手填或者点下拉从供应商的模型列表里补全。<br/>"
-				+ "上方 <b>基础参数 / 采样参数 / 高级配置</b> 切换不同类别，不确定就只填 ID。",
+				+ "上方 <b>基础参数 / 采样参数 / 高级配置</b> 切换不同类别，不确定就只填 ID，后续点击测试自动配置。",
 			async onPrevClick(element, step, {driver}) {
 				await showProviderView("provider");
 				await goPrev(driver);

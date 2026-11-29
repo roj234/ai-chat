@@ -222,7 +222,7 @@ export function createMarkdownRenderer(root, options = {}) {
 
 				const owner = node.previousElementSibling.querySelector(".code-header");
 				let span = owner.firstElementChild;
-				if (span.className) owner.prepend(span = <span />);
+				if (span.className) owner.prepend(span = <span className="ellipsis" />);
 				if (filename) {
 					owner.lastElementChild.prepend(<button className="ri-download-2-line ghost" data-action="save" title="下载代码"></button>);
 					span.dataset.name = filename;

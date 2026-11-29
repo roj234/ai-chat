@@ -252,6 +252,9 @@ export const updateConversation = async (conversation, messages, keepTime) => {
 	const msgs = unconscious(messages);
 	return serialLock(conversation, () => updateConversation_(conversation, msgs, keepTime).catch(databaseError))
 };
+
+const omitReady = ({ ready, ...rest }) => rest;
+
 /**
  * @param {AiChat.Conversation} conversation
  * @param {AiChat.Message[]|false=} messages
@@ -278,7 +281,7 @@ const updateConversation_ = async (conversation, messages, keepTime) => {
 
 	// 新对话
 	if (!("id" in conversation)) {
-		const {ready, ...rest} = conversation;
+		const rest = omitReady(conversation);
 		conversation.id = null;
 		const promise = changed(rest).then(id => {
 			conversation.id = id;
@@ -394,7 +397,7 @@ const updateConversation_ = async (conversation, messages, keepTime) => {
 	}
 
 	let convDiff;
-	if (changed && (convDiff = isIDB ? (!deepEqual(conversation[DIFF_SNAPSHOT], conversation, DIFF_IGNORE_KEYS) && conversation) : delta(conversation[DIFF_SNAPSHOT], conversation, DIFF_IGNORE_KEYS))) {
+	if (changed && (convDiff = isIDB ? (!deepEqual(conversation[DIFF_SNAPSHOT], conversation, DIFF_IGNORE_KEYS) && omitReady(conversation)) : delta(conversation[DIFF_SNAPSHOT], conversation, DIFF_IGNORE_KEYS))) {
 		convDiff.id = conversation.id;
 		delete convDiff.ready;
 		changed(convDiff);

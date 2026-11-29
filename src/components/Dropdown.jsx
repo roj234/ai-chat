@@ -70,7 +70,7 @@ export function Dropdown({
 							closeMenu();
 						}}>删</button>
 					</div> }
-				], true);
+				]);
 			}}
 			onClick.delegate{"li"}={(e) => {
 				onChanged('s', e.delegateTarget[ITEM_KEY], e);

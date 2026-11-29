@@ -655,7 +655,7 @@ registerToolset(
 		async onActivated(conv, options) {
 			let fsType = conv.fs_type;
 			// See ToolManager.js
-			if (null == fsType && !options._auto) {
+			if (null == fsType && !options.firstOpen) {
 				await createFileSystem(conv);
 				fsType = conv.fs_type;
 			}

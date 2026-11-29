@@ -834,7 +834,7 @@ export const vfsCopyMove = async (src, srcPath, dst, dstPath, move) => {
 	const stat = await callFileSystemFunc(src, 'stat', {path: srcPath, json: true});
 	if (stat.type === 'file') {
 		const content = await callFileSystemFunc(src, 'readRaw', {path: srcPath});
-		await callFileSystemFunc(dst, 'writeRaw', {path: dstPath, content});
+		await callFileSystemFunc(dst, 'writeRaw', {path: dstPath, content, lastModified: content.lastModified});
 	} else {
 		const srcFiles = await callFileSystemFunc(src, 'list', {
 			path: srcPath,
@@ -851,7 +851,7 @@ export const vfsCopyMove = async (src, srcPath, dst, dstPath, move) => {
 		for (const [path] of srcFiles) {
 			await enqueue(async () => {
 				const content = await callFileSystemFunc(src, 'readRaw', {path: srcPath+'/'+path});
-				await callFileSystemFunc(dst, 'writeRaw', {path: dstPath+'/'+path, content});
+				await callFileSystemFunc(dst, 'writeRaw', {path: dstPath+'/'+path, content, lastModified: content.lastModified});
 			});
 		}
 
