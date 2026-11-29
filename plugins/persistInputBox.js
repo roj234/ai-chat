@@ -21,7 +21,7 @@ onConversationSwitchTo((conv) => {
 });
 
 EVENT_BUS.on('loaded', () => {
-	const ids = new Set(Object.keys(inputTextObj));
+	const ids = new Set(Object.keys(unconscious(inputTextObj)));
 	conversations.forEach(c => ids.delete(String(c.id)));
 	for (const id of ids) delete inputTextObj[id];
 });

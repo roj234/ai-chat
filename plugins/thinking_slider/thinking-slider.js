@@ -2,7 +2,7 @@ import './thinking-slider.css';
 import {$cleanup, $computed, $derived, $watchWithCleanup, AS_IS, ref, unconscious} from "unconscious";
 import {DI_settings, onLoad} from "/src/hooks.js";
 import {config, CUSTOM_CONTROLS, EVENT_BUS, selectedConversation} from "/src/states.js";
-import {currentCombinedConfig, markCombinedPresetDirty, maxTokensClamped} from "/src/presets.js";
+import {currentCombinedConfig, markCombinedPresetDirty} from "/src/presets.js";
 import {updateConversation} from "/src/database.js";
 
 const BUDGET_DESCRIPTIONS = [
@@ -376,7 +376,11 @@ const createOptions = state => {
 
 	const options = $computed(() => {
 		if (unconscious(isBudget)) {
-			return {min: 0, max: unconscious(maxTokensClamped), value: unconscious(token)}
+			let maxCompletionTokens = currentCombinedConfig.max_completion_tokens;
+			let v = currentCombinedConfig.maxContext;
+			if (v) maxCompletionTokens = Math.min(v, maxCompletionTokens);
+
+			return {min: 0, max: maxCompletionTokens, value: unconscious(token)}
 		} else {
 			const out = [];
 			block: {

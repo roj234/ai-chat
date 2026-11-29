@@ -26,7 +26,7 @@ import "./thinking_slider/thinking-slider.js";
 // LLM调用统计
 import "./log_viewer/index.js";
 // 文档查看器
-import "./document_viewer.js";
+import "./DocumentLink.js";
 
 // AGENTS.md 支持
 import "./agent/agents-md.js";
@@ -105,8 +105,8 @@ const plugins = [
 		load: () => import("./kvcache-keepalive.js"),
 	},
 	{
-		name: "内联多媒体生成",
-		description: "适用于角色扮演的代码块内联图像和语音生成\nAgent 生图，请直接看参考技能或文档",
+		name: "多媒体生成",
+		description: "适用于角色扮演或ReAct Agent的图像和语音生成\n请查看参考技能和文档",
 		load: () => import("./tools/multimedia_generation.js")
 	},
 	{

@@ -1,4 +1,4 @@
-import {MAX_OPEN_DATABASES, SEMANTIC_SEARCH_ENABLE, STARTUP_SQL} from "../config.js";
+import {MAX_OPEN_DATABASES, SEMANTIC_SEARCH_ENABLE} from "../config.js";
 import {VectorDB} from "../rag/VectorDB.js";
 import {DatabaseSync} from "node:sqlite";
 import fs from "node:fs";
@@ -129,8 +129,11 @@ PRAGMA user_version = `+DB_VERSION);
 			db.exec(`PRAGMA user_version = `+DB_VERSION);
 		}
 
-		db.exec(STARTUP_SQL);
-		db.exec("PRAGMA optimize;");
+		db.exec(`
+PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
+PRAGMA temp_store = MEMORY;
+PRAGMA optimize;`);
 
 		return db;
 	});

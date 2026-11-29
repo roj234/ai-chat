@@ -5,6 +5,7 @@ import {setWakeLock} from "./utils/wakeLock.js";
 import {
 	abortCompletion,
 	config,
+	CURRENT_EDITING,
 	EVENT_BUS,
 	inputText,
 	lastScrollDirectionIsUp,
@@ -403,12 +404,12 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 			}
 
 			const needLog = logItem.request_id && (finishReason !== 'error' || logItem.input_tokens);
-			if (conversation.temporary) {
-				assistantMessage[LOG_CACHE] = logItem;
-			} else
+			const temporary = conversation.temporary;
+			// idb 写这个，因为数据库事务结束时机不确定
+			if (temporary || isIDB) assistantMessage[LOG_CACHE] = logItem;
 
 			// 这里不存 LOG_CACHE 是为了让服务端计算价格
-			if (needUpdate || needLog || isContentfulMessage(assistantMessage)) {
+			if (!temporary && (needUpdate || needLog || isContentfulMessage(assistantMessage))) {
 				markMessageDirty(assistantMessage);
 				promises.push(updateConversation(conversation, messages_uc));
 
@@ -684,7 +685,8 @@ const setMessageCacheState = (conversation, messages, hashes, state) => {
 };
 
 const ALLOW_RESUME = "network error";
-const NO_RETRY_STATUS = new Set([400, 401, 402, 403, 404, 422, 413]);
+const RETRYABLE_4XX = new Set([408, 425, 429]);
+const isRetryable = status => status >= 500 ? status !== 501 : RETRYABLE_4XX.has(status);
 
 /**
  *
@@ -1129,7 +1131,7 @@ async function sendCompletionRequest(
 
 				let noRetry;
 				if (err.status) {
-					noRetry = NO_RETRY_STATUS.has(err.status);
+					noRetry = isRetryable(err.status);
 				} else {
 					noRetry = isContentfulMessage(assistantMessage);
 				}
@@ -1226,7 +1228,7 @@ async function buildCompletionPayload(
 
 		const finishReason = assistantMessage.finish_reason;
 		if (!allowPrefillFinishReasons.includes(finishReason)) {
-			if (!assistantMessage.tool_calls) throw "Missing user message";
+			if (!assistantMessage.tool_calls) throw "No user message";
 			assistantMessage = null;
 		} else if (finishReason === 'error' || !canPrefill) {
 			messages.pop();
@@ -1235,6 +1237,8 @@ async function buildCompletionPayload(
 			isPrefill = true;
 		}
 	}
+
+	if (conversation[CURRENT_EDITING]) throw "有未保存的编辑";
 
 	const maybeToolMessage = messages.findLast(s => s.role === 'assistant');
 	if (maybeToolMessage?.tool_calls) {
@@ -1265,7 +1269,7 @@ async function buildCompletionPayload(
 	}
 
 	{
-		if (config.generateTitle === 'ds' && !conversation.title && config.model.includes('deepseek')) {
+		if (config.generateTitle === 'ds' && !conversation.title && /\bdeepseek\b/i.test(config.model)) {
 			body.title = { enabled: true };
 		}
 	}
@@ -1281,6 +1285,7 @@ async function buildCompletionPayload(
 			// is this default=true for llama.cpp ?
 			body.parallel_tool_calls = true;
 
+			// TODO 要设置判断服务商是否支持这个参数
 			if (!toolChoice) body.tool_choice = "none";
 			else if (typeof toolChoice === "object") {
 				if (Array.isArray(toolChoice)) body.tools.push(...toolChoice);
@@ -1346,37 +1351,44 @@ async function buildCompletionPayload(
 
 	const useRefs = config.useRefs && config.mode === 'chat';
 
-	const conversationHash = (await objectIdentityHash([
-		conversation.activatedModules,
-		conversation.tools,
-		messages[0].role ?? 'user'
-		// 以后有什么对话预处理器也填写进来
-	])).slice(0, 10);
-
-	let insideBlock;
+	let cacheBlock, cacheStart, cacheContainer;
+	const HASH_LENGTH = 24;
 	for (let i = 0; i < messages.length; i++) {
 		const m = messages[i];
 
 		if (useRefs) {
-			const container = getMessageContainer(conversation, m.id);
-			let hash = container?.[MESSAGE_HASH];
-			if (!hash) {
-				hash = conversationHash+":"+await objectIdentityHash(m);
-				if (container) {
-					container[MESSAGE_HASH] = hash;
-					container[MESSAGE_CACHED] = messages.length - i > 2;
+			if (cacheBlock) {
+				/*if (json_messages.length === cacheStart) {
+					json_messages.pop();
+					cacheBlock = null;
+				} else */{
+					// 6.3e-20 / n=100000
+					cacheBlock.id = (cacheContainer[MESSAGE_HASH] ??= (await objectIdentityHash(json_messages.slice(cacheStart))).slice(0, HASH_LENGTH));
+					if (cacheContainer[MESSAGE_CACHED] ??= messages.length - i >= 2) {
+						json_messages.length = cacheStart;
+						cacheBlock.role = "cached";
+						cacheBlock = null;
+					} else {
+						json_messages.push({ role: "cache_end" });
+					}
 				}
 			}
 
-			if (container?.[MESSAGE_CACHED]) {
-				json_messages.push({ role: "cached", id: hash });
-				continue;
-			} else if (container) {
-				json_messages.push({ role: "cache_new", id: hash });
-				insideBlock = true;
-			} else if (insideBlock) {
-				json_messages.push({ role: "cache_end" });
-				insideBlock = false;
+			// prefill
+			cacheContainer = m === assistantMessage ? undefined : getMessageContainer(conversation, m.id);
+			if (cacheContainer) {
+				if (cacheBlock) json_messages.pop();
+				cacheBlock = null;
+
+				if (cacheContainer[MESSAGE_CACHED]) {
+					json_messages.push({ role: "cached", id: cacheContainer[MESSAGE_HASH] });
+					continue;
+				} else {
+					json_messages.push(cacheBlock = { role: "cache_new" });
+					cacheStart = json_messages.length;
+				}
+			} else {
+				cacheBlock = null;
 			}
 		}
 
@@ -1420,6 +1432,20 @@ async function buildCompletionPayload(
 			}
 		} else {
 			delete json_msg.reasoning_details;
+		}
+	}
+
+	if (cacheBlock) {
+		// 6.3e-20 / n=100000
+		/*if (json_messages.length === cacheStart) {
+			json_messages.pop();
+		} else */{
+			cacheBlock.id = (cacheContainer[MESSAGE_HASH] ??= (await objectIdentityHash(json_messages.slice(cacheStart))).slice(0, HASH_LENGTH));
+			if (cacheContainer[MESSAGE_CACHED]) {
+				json_messages.length = cacheStart;
+				cacheBlock.role = "cached";
+				cacheBlock = null;
+			}
 		}
 	}
 

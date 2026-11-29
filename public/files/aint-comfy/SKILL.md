@@ -35,7 +35,7 @@ const getTask = id => asyncTasks.get(id);
 > 还有，沙箱里有 `util.parseArg`，做CLI很方便
 
 ```js
-import {comfy, NodeGraph, compileWorkflow, waitTask, randomSeed} from "comfy";
+import {comfy, NodeGraph, compileWorkflow, waitTask, randomSeed, progressUI} from "comfy";
 
 // 从工作流编译；还不支持 Subgraph，但能处理 Group, Reroute, Preview 等
 const GRAPH = Function('cg', compileWorkflow(JSON.parse(/* 你导出的工作流 */)));
@@ -70,10 +70,14 @@ export const draw = async opt => {
 
    // 你可以 bypass 或 mute 某个节点，或一组节点，后面这个 mute 缺省是 bypass
    // graph.disable('节点名称', true, 'mute');
-   
+
    const client = comfy(server);
-   const task = await client.submit(graph);
-   
+
+   // progressUI 和 true 会将生成状态反馈给用户。如果不需要可以
+   //const task = await client.submit(graph);
+
+   const task = await client.submit(graph, progressUI(), true);
+
    // waitTask 是沙箱内的工具函数，它自动下载文件，并且支持异步通知
    // 如果你设置了 COMFY_ASYNC 环境变量，那么 waitTask 会立刻 resolve 为空数组，并返回任务ID以供LLM取消
    return waitTask(task, saveDir);

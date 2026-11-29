@@ -97,24 +97,32 @@ export const encodeObjects = (input, replacer, zipWriter) => {
 						return zipWriter.add("blobs/" + blobIndex, new Uint8Array(ab));
 					}));
 				} else {
-					const p = beforeUpload(val, uploadBlob(val)).then(hash => {
-						const cloudData = {
+					if (val.hash) {
+						replacer.set(val, {
 							$: "BlobH",
-							hash,
+							hash: val.hash,
 							name: val.name
-						};
-						replacer.set(val, cloudData);
-						afterUpload();
-						return getBlob(cloudData).then((fakeBlob) => {
-							obj[key] = fakeBlob;
-							replacer.set(fakeBlob, cloudData);
 						});
-					});
-					promises.push(p);
-					p.catch(err => {
-						afterUpload();
-						showToast(`附件 ${val.name} 上传失败\n`+prettyError(err), 'error', 30000);
-					});
+					} else {
+						const p = beforeUpload(val, uploadBlob(val)).then(hash => {
+							const cloudData = {
+								$: "BlobH",
+								hash,
+								name: val.name
+							};
+							replacer.set(val, cloudData);
+							afterUpload();
+							return getBlob(cloudData).then((fakeBlob) => {
+								obj[key] = fakeBlob;
+								replacer.set(fakeBlob, cloudData);
+							});
+						});
+						promises.push(p);
+						p.catch(err => {
+							afterUpload();
+							showToast(`附件 ${val.name} 上传失败\n`+prettyError(err), 'error', 30000);
+						});
+					}
 				}
 				break;
 			case Map:

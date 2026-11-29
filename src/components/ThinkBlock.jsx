@@ -30,7 +30,7 @@ const reasoningFormatNames = {
 	mthinking: "纯文本<thinking>",
 };
 
-export const DONT_PARSE_HTML_IN_THINKING = {allowedTags: []};
+export const DONT_PARSE_HTML_IN_THINKING = {allowedTags: [],noFrame:true};
 
 /**
  *
@@ -46,12 +46,12 @@ export function ThinkBlock({think, message, edit}) {
 	const renderContentAtFirstOpen = () => {
 		if (!isReactive(think)) {
 			let {content, format} = think;
-			const details = message.reasoning_details;
+			const details = message?.reasoning_details;
 			if (null == content) {
 				if (!details) return;
 				content = extractReasoningTextFromDetails(details);
 			}
-			if (edit) {
+			if (edit && message) {
 				const arr = [];
 				if (details) {
 					if (details.length === 1 && details[0].type === "reasoning.text" && details[0].format === "unknown") {
