@@ -1,12 +1,11 @@
 /**
  * LorebookMatcher 测试定义（纯数据，无 UI 依赖）。
  *
- * - 浏览器测试套件：test/lorebook-matcher.test.js 将本文件中的用例推入 testRunner。
- * - 沙箱/Node：可直接导入本文件并用任意迷你 runner 执行，
- *   每个用例是一个 [fn, name]，fn 返回 true 表示通过，否则抛异常。
+ * 用例导出为 [fn, name] 数组，由 test/tests.js（浏览器）和
+ * test/lorebook-matcher.node.test.js（node:test）分别注册执行。
+ * fn 返回 true 表示通过，否则抛异常。
  */
 import {LorebookMatcher} from "../plugins/rp_basic/LorebookMatcher.js";
-import {testRunner} from "./index.js";
 
 function assert(cond, msg) {
 	if (!cond) throw new Error(msg);
@@ -261,7 +260,3 @@ export const lorebookMatcherTests = [
 		return true;
 	}, "recursion: 内容不匹配则不传播"],
 ];
-
-for (const [fn, name] of lorebookMatcherTests) {
-	testRunner.push(fn, name);
-}

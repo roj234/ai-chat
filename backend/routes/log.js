@@ -23,6 +23,7 @@ export function registerLogRoutes(router, batcher) {
 			rows.push(data);
 		}
 
+		// TODO 未来让这里返回 start。不需要每个传ID
 		return rows;
 	}, true);
 

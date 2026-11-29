@@ -533,6 +533,9 @@ export const RunJS = {
 				});
 			}
 
+			if (path.startsWith("@host/")) throwDOMException('Failed to fetch module '+path+': Ensure relevant plugins are loaded', FSE_NotFound);
+
+
 			// TODO 实现 nodeResolve 函数
 			return readFile({ path: "node_modules/"+path }, {}, conv).catch(e => {
 				// npm 包名: [@scope/]pkg[@version][/subpath]
@@ -553,6 +556,7 @@ export const RunJS = {
 		let totalChars = 0;
 		let logFile = null;
 
+		const now = Date.now();
 		worker.handlers.log = (log) => {
 			if (import.meta.env.DEV && log === '[DEBUG] [ie] connected.') return;
 
@@ -564,7 +568,7 @@ export const RunJS = {
 				appendToLogFile(line);
 				tail = tail.slice(-HALF);
 			} else if (totalChars > MAX_OUTPUT_LENGTH) {
-				logFile = './runjs-' + Math.round(Date.now()/1000) + '-' + getRandomString(3) + '.log';
+				logFile = './runjs-'+Math.round(now/1000)+'-'+getRandomString(3)+'.log';
 
 				appendToLogFile(tail);
 				head = tail.slice(0, HALF);
@@ -617,6 +621,8 @@ export const RunJS = {
 					...secretNames,
 					...env,
 					SCRIPT_TIMEOUT: timeout * 1000,
+					SYNC_DEADLINE: now + timeout * 1000,
+					ASYNC_DEADLINE: now + 610000,
 					HOME: '~'
 				},
 				argv

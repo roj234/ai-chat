@@ -9,7 +9,7 @@ let wakelock;
  * @param {boolean} active
  */
 export const setWakeLock = (active) => {
-	if (auxMainlyTouch) {
+	if (auxMainlyTouch && navigator.wakeLock) {
 		if (!active === !wakelock) return;
 
 		if (active) {
@@ -26,15 +26,17 @@ export const setWakeLock = (active) => {
 			if (!active) return;
 
 			wakelock = new AudioContext();
-			const gainNode = wakelock.createGain();
-			gainNode.gain.value = 0;
-			gainNode.connect(wakelock.destination);
 
-			const bufferSource = wakelock.createBufferSource();
-			bufferSource.buffer = wakelock.createBuffer(1, 1, 8000);
-			bufferSource.loop = true;
-			bufferSource.connect(gainNode);
-			bufferSource.start();
+			const src = wakelock.createBufferSource();
+			const buffer = wakelock.createBuffer(1, 1000, 8000);
+			const data = buffer.getChannelData(0);
+			for (let i = 0; i < data.length; i++) {
+				data[i] = 0.0005 * Math.sin((2 * Math.PI * i / 1000));
+			}
+			src.buffer = buffer;
+			src.loop = true;
+			src.connect(wakelock.destination);
+			src.start();
 		}
 		if (active) wakelock.resume();
 		else wakelock.suspend();

@@ -109,7 +109,7 @@ Time update:
 				const now = item.time;
 
 				return (<div className="-time">
-					<span className="tooltip">上条消息 {new Date(prev).toISOString()}</span>
+					<span className="tooltip">上条消息 {new Date(prev).toLocaleString()}</span>
 					<i className="ri-time-line"/>
 					+{formatDuration(now - prev)}
 				</div>);

@@ -389,7 +389,9 @@ export const compressImage = async (blob, cfg) => {
 	const maxSize = Math.round(cfg.imageSizeLimit * 1048576);
 
 	let {width, height, type} = await parseImageMeta(blob);
-	if (type !== 'bmp' && width * height <= maxPixels && blob.size <= maxSize) return blob;
+	if (type !== 'webp' || cfg.imageAllowWebp) {
+		if (type !== 'bmp' && width * height <= maxPixels && blob.size <= maxSize) return blob;
+	}
 
 	[width, height] = fit(width, height, maxPixels);
 

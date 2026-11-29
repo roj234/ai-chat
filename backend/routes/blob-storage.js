@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto';
 
 import {DatabaseSync} from 'node:sqlite';
 import {cachePreparedSql} from "../utils/sqliteUtils.js";
-import {ADMIN_USER_NAMES, ALLOW_USER_NAMES, MAX_UPLOAD_SIZE, RESTRICT_USER_CREATION} from "../config.js";
+import {ADMIN_NAMES, MAX_UPLOAD_SIZE, USER_NAMES} from "../config.js";
 import {exclusiveLock} from "../utils/lock.js";
 import {safeStat, serveFile} from "@roj234/ie/utils/serveFile.js";
 
@@ -49,7 +49,7 @@ function listUsers(dataPath) {
 
 		const user = entry.name.slice(0, -3);
 		if (!user || user === 'index' || user.endsWith('_rag')) continue;
-		if (RESTRICT_USER_CREATION ? !ALLOW_USER_NAMES.test(user) : /[\s\\/:*?<>|]/.test(user)) continue;
+		if (!USER_NAMES.test(user)) continue;
 		users.push(user);
 	}
 	return users;
@@ -100,6 +100,10 @@ COMMIT;`)
 		}
 
 		// TODO 每次启动读用户列表，并删掉那些已经被删除的用户（？）
+		blobDB.exec(`
+PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
+`);
 	});
 
 	// 辅助函数：获取分桶路径 (例如: ab/hash)
@@ -247,7 +251,7 @@ WHERE r.user = ? AND r.hash = ?`).get(userId, Buffer.from(hash, 'base64url'));
 		if (!all) {
 			conds.push('r.user = ?');
 			args.push(ctx.params.userId);
-		} else if (!ADMIN_USER_NAMES.test(ctx.params.userId)) {
+		} else if (!ADMIN_NAMES.test(ctx.params.userId)) {
 			return ctx.send(403);
 		}
 
@@ -301,7 +305,7 @@ LIMIT ? OFFSET ?`).all(...args, pageSize, offset);
 		let hashBuf = Buffer.from(hash, 'base64url');
 		let userId = ctx.params.userId;
 
-		if (user && ADMIN_USER_NAMES.test(userId)) {
+		if (user && ADMIN_NAMES.test(userId)) {
 			userId = user;
 		}
 

@@ -1,6 +1,6 @@
-import {registerToolset} from "/src/toolset.js";
+import {BY_PTC, getToolParameters, registerToolset, toolScriptRegistry} from "/src/toolset.js";
 import {GLOBAL_SETTINGS} from "/src/settings.js";
-import {config} from "/src/states.js";
+import {config, updateMessageIf} from "/src/states.js";
 import {callCreateAudioPlayer} from "/src/utils/preview-bridge.js";
 import {$state, unconscious} from "unconscious";
 import {BlobImage, loadingBlock, prettyError} from "/src/utils/utils.js";
@@ -8,7 +8,7 @@ import {jsonFetch} from "/common/fetch-utils.js";
 import "./multimedia_generation.css";
 
 import {compressImage} from "/common/imate.js";
-import {createFileSystem, fileAccess, RunJS} from "../agent/index.js";
+import {createFileSystem, fileAccess, JS_HOST_MODULES, RunJS} from "../agent/index.js";
 
 import {compileWorkflow, NodeGraph, randomSeed} from "/common/comfyui.js";
 import {registerCodeBlockRenderer} from "/src/markdown/renderer.js";
@@ -19,7 +19,8 @@ import {throwDOMException} from "/common/pure-utils.js";
 import {DI_settings, onLoad} from "/src/hooks.js";
 import {getKV, setKV} from "/src/database.js";
 import {openModal} from "/src/components/Layer.js";
-import {DocumentLink} from "../document_viewer.js";
+import {DocumentLink} from "../DocumentLink.js";
+import {debugSymbol} from "@roj234/shared";
 
 const readFile = fileAccess("readRaw");
 const writeFile = fileAccess("writeRaw");
@@ -242,21 +243,6 @@ return (async (url, opt) => {
 })`;
 }
 
-/*registerDataImportHandler('application/json', (d, multiple, name) => {
-	if (typeof d.id === 'string' && typeof d.revision === 'number' && typeof d.last_node_id === 'number' && typeof d.last_link_id === 'number' && Array.isArray(d.nodes)) {
-		const file = new File([`export const graph = cg => {\n${compileWorkflow(d)}}`], name.slice(0, name.length-2));
-		const dom = <a onClick={() => downloadFile(file)}>点击下载 {file.name}</a>;
-		openWindow({
-			id: "comfyGraphResult",
-			title: "ComfyUI转换结果",
-			height: 200,
-			width: 280,
-			element: () => <div className="col" />
-		}).element.append(dom);
-		return true;
-	}
-})*/
-
 const lameUrl = import.meta.env.DEV ? new URL('/assets/lame.min.mjs', import.meta.url).href : './lame.min.mjs';
 
 registerCodeBlockRenderer("voice", (text, language, node, is_finished, context) => {
@@ -375,6 +361,19 @@ registerToolset("MultimediaGeneration", "角色扮演和类似用途的内联媒
 	}
 });
 
+const PTC_UI_ID = '\0MG:DRAW';
+const PTC_UI_STATE = debugSymbol("ComfyUI Progress");
+const PTC_DOM = debugSymbol("ComfyUI Preview DOM");
+
+toolScriptRegistry[PTC_UI_ID] = {
+	title(tc, ctx) {
+		return "ComfyUI 生图 "+getToolParameters(ctx, tc).id;
+	},
+	renderer(ctx) {
+		return ctx[PTC_DOM];
+	}
+};
+
 onLoad(() => {
 	getKV("mg|comfy-script", COMFY_SCRIPT);
 
@@ -384,4 +383,89 @@ onLoad(() => {
 		<option value={"http://127.0.0.1:1234/sdapi/v1"} label={"Stable-diffusion.cpp"}/>
 	</datalist>);
 	owner.children[0].setAttribute("list", DATALIST_ID);
+});
+
+JS_HOST_MODULES['@host/comfy'] = (conv, ctx, onEnded) => ({
+	/**
+	 * @param {Comfy.ApiProgress} ev
+	 */
+	onDraw(ev) {
+		const promptId = ev.id;
+		if (!promptId) return;
+
+		const cbs = (ctx[PTC_UI_STATE] ??= {})[promptId] ??= (() => {
+			const ptc = (ctx.delegatedCalls ??= { tool_calls: [], tool_responses: [] });
+
+			const startTime = Date.now();
+
+			const pct = $state("0");
+			const time = $state("0");
+			const currentNode = $state();
+			const nodes = [];
+
+			let blob = $state();
+			let aborted = false;
+
+			const tot = ev.tot;
+			let completed = 0;
+			for (let i = 0; i < tot; i++) {
+				nodes.push(<div className="node"><span/></div>);
+			}
+
+			const dom = <div className="comfy-preview">
+				<div className="body">
+					<div className="big">
+						<div className="num">{pct}<small>%</small></div>
+						<div className="stats">
+							<div>用时<b>{time}s</b></div>
+						</div>
+						<button className="btn danger-focus ri-close-line" title="取消" onClick={({target}) => {
+							// 可以revolve一个过去的Promise为true来立即化。
+							aborted = true;
+							target.remove();
+						}}/>
+					</div>
+					<div className="nodes">{nodes.toReversed()}</div>
+				</div>
+				<div className="stage busy">
+					{() => unconscious(blob) ? <BlobImage src={unconscious(blob)}/> : null}
+					<div className="stage-node">{currentNode}</div>
+				</div>
+			</div>;
+
+			ptc.tool_calls.push({
+				function: {
+					name: PTC_UI_ID,
+					arguments: JSON.stringify({ id: promptId })
+				},
+				[BY_PTC]: true
+			});
+			const tr = {
+				time: startTime,
+				success: true,
+				content: "",
+				[PTC_DOM]: dom
+			};
+			ptc.tool_responses.push(tr);
+
+			updateMessageIf(conv);
+			return (ev) => {
+				time.value = ((tr.duration = Date.now() - startTime) / 1000).toFixed(1);
+
+				if (ev.data) blob.value = ev.data;
+
+				try {
+					if (ev.fin) {
+						pct.value = Math.ceil(100 * ev.fin / tot);
+						for (; completed < ev.fin; completed += 1) nodes[completed].classList.add("fin");
+					}
+					if (ev.ntot > 1) nodes[completed].children[0].style.width = (100 * ev.nfin / ev.ntot).toFixed(0)+"%";
+				} catch {}
+
+				if (aborted) return true;
+			}
+		})();
+
+		return cbs(ev);
+	}
 });

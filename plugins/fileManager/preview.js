@@ -54,7 +54,7 @@ function htmlRenderer(fs, s, path) {
 	const virtualUrl = resolveVirtualUrl(fs, path);
 	if (virtualUrl) {
 		if (config.pv_trustHTML) {
-			return <iframe sandbox="allow-same-origin allow-scripts" src={virtualUrl}/>;
+			return <iframe sandbox="allow-same-origin allow-scripts allow-downloads" src={virtualUrl}/>;
 		}
 		return <>
 			<div className="iframe-warning">
@@ -67,7 +67,7 @@ function htmlRenderer(fs, s, path) {
 				<button className="btn danger-focus" onClick={({currentTarget}) => {
 					const self = currentTarget.closest(".iframe-warning");
 					const frame = self.nextElementSibling;
-					frame.sandbox += ' allow-scripts';
+					frame.sandbox += ' allow-scripts allow-downloads';
 					frame.src += '';
 					self.remove();
 				}}>信任

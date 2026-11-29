@@ -64,10 +64,13 @@ export const Wait = {
 
 	script({ duration, until, label }, response, conv, toolName, message)  {
 		// 异步消息
+		const now = Date.now();
 		if (response.deadline != null || conv.pendingMessages) {
 			let reason = '';
+
 			if (!(TIMEOUT in response)) {
-				reason = " (Note: harness was restarted in the duration)";
+				if (now > response.deadline)
+					reason = " (Note: harness restarted in the duration)";
 			} else {
 				if (response[LOCKED]) {
 					unlockConversation(conv.id);
@@ -76,29 +79,29 @@ export const Wait = {
 				clearTimeout(response[TIMEOUT]);
 			}
 
-			return `interrupt${reason}: ${Date.now() - response.time}ms elapsed`;
+			return `interrupt${reason}: ${now - response.time}ms elapsed`;
 		}
 
 		let ddl;
 		if (duration != null) {
 			if (until) throw 'Both duration and until are specified';
-			ddl = Date.now() + duration * 1000;
+			ddl = now + duration * 1000;
 		} else {
 			if (!until) throw 'Neither duration or until is specified';
 			ddl = Date.parse(until);
 			if (isNaN(ddl)) throw 'Invalid Date';
-			const t = ddl - Date.now();
+			const t = ddl - now;
 			if (t < 0) return `Timeout already (${t}ms passed)`;
 		}
 
-		response.time = Date.now();
+		response.time = now;
 		response.deadline = ddl;
 
 		if (conv.meta?.owner) {
 			return new Promise((resolve) => {
 				const cancel = EVENT_BUS.onoff('messageInject', conv_ => {
 					if (conv_ === conv) {
-						resolve(`interrupt: ${Date.now() - response.time}ms elapsed`);
+						resolve(`interrupt: ${now - response.time}ms elapsed`);
 						clearTimeout(t);
 						cancel();
 					}
@@ -106,7 +109,7 @@ export const Wait = {
 
 				const t = setTimeout(() => {
 					cancel();
-					resolve(`timeout: ${Date.now() - response.time}ms elapsed`);
+					resolve(`timeout: ${now - response.time}ms elapsed`);
 				}, ddl - response.time);
 			});
 		}
