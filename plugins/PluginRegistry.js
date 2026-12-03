@@ -26,7 +26,7 @@ import "./thinking_slider/thinking-slider.js";
 // LLM调用统计
 import "./log_viewer/index.js";
 // 文档查看器
-import "./document_viewer.js";
+import "./DocumentLink.js";
 
 // AGENTS.md 支持
 import "./agent/agents-md.js";
@@ -35,7 +35,7 @@ import "./agent/files.js";
 // 技能
 import "./agent/skills.js";
 // 文件预览（异步模块，包含完整的VFS文件管理、预览、编辑，70KB）
-import "./fileManager/index.js";
+import "./explorer/index.js";
 // 助手预设
 import "./assistant-profile.js";
 
@@ -43,7 +43,7 @@ import "./assistant-profile.js";
 // JSON编辑
 import "./tools/json_editor.js";
 // 上下文压缩
-import "./context_mgmt/index.js";
+import "./context/index.js";
 // 任务列表
 import "./tools/task_list.js";
 // 子智能体
@@ -54,12 +54,12 @@ import "./tools/memories.js";
 import "./tools/followupSuggestions.js";
 // 图表
 import "./tools/charts.js";
-// 角色扮演工具
-import "./rp_kit/interactive_simulation.js";
-// 预装管线（？）
-import "./rpg/example/Translator.js";
+// 角色扮演工具(Core)
+import "./gm_kit/index.js";
 // 时间感知
 import "./time-sense.js";
+// 耗时分析
+import "./statistic/index.js";
 
 // 内联代码的可选插件
 import {registerConfigSync} from "./configSync.js";
@@ -87,11 +87,6 @@ import {createTab} from "/src/components/SettingDialog.jsx";
  */
 const plugins = [
 	{
-		name: "基础角色扮演",
-		description: "实现角色卡、世界书、预设等数据结构的导入和导出支持，以及请求体的构造，提供基础角色扮演能力",
-		load: () => import("./rp_basic/BasicRoleplay_i.js")
-	},
-	{
 		name: "Mermaid图表",
 		description: "提供Mermaid图的渲染能力",
 		defaultEnabled: true,
@@ -105,19 +100,10 @@ const plugins = [
 		load: () => import("./kvcache-keepalive.js"),
 	},
 	{
-		name: "内联多媒体生成",
-		description: "适用于角色扮演的代码块内联图像和语音生成\nAgent 生图，请直接看参考技能或文档",
-		load: () => import("./tools/multimedia_generation.js")
-	},
-	{
-		name: "本地推理扩展",
-		description: "提供GUI加载和卸载Llama.cpp路由模式的模型",
-		load: () => import("./llamaCpp.js")
-	},
-	{
-		name: "RPG管线Lite",
-		description: "使用 `/say <text>` 命令测试结构化故事，我认为这是AIRP的未来。",
-		load: () => import("./rpg/example/StoryTurn.js")
+		name: "被动上下文压缩",
+		description: "用户执行的 `/compact` 命令",
+		defaultEnabled: true,
+		load: () => import("./context/passive-compaction.js")
 	},
 	{
 		name: "远程控制",
@@ -126,25 +112,33 @@ const plugins = [
 		load: registerRemoteControl
 	},
 	{
-		name: "耗时分析",
-		description: "用 `/actime` 命令分析当前对话",
-		defaultEnabled: true,
-		load: () => import("./actime/actime.js")
+		name: "本地推理扩展",
+		description: "提供GUI加载和卸载Llama.cpp路由模式的模型",
+		load: () => import("./llamaCpp.js")
 	},
 	{
-		name: "机器人 (实验性)",
-		description: "开发中",
-		load: () => import("./chatbot/chatbot.js")
+		name: "角色扮演",
+		description: "提供角色卡、世界书、预设等的基础支持",
+		load: () => import("./persona_studio/PersonaStudio.js")
+	},
+	{
+		name: "GM工具箱",
+		description: "适用于角色扮演和/或TRPG的工具和图像和语音生成能力\n请查看参考技能和文档",
+		load: () => import("./gm_kit/GMToolkit.js")
+	},
+	{
+		name: "RPG管线Lite",
+		description: "使用 `/say <text>` 命令测试结构化故事，我认为这是AIRP的未来。",
+		load: () => import("./gm_kit/JSONSchemaDemo.js")
 	},
 	{
 		name: "反输出审核",
 		load: () => import("./contentFilter.js")
 	},
 	{
-		name: "被动上下文压缩",
-		description: "用户执行的 `/compact` 命令",
-		defaultEnabled: true,
-		load: () => import("./context_mgmt/passive-compaction.js")
+		name: "机器人 (实验性)",
+		description: "开发中",
+		load: () => import("./chatbot/chatbot.js")
 	},
 	{
 		name: "控制台",

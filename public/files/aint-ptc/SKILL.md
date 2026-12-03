@@ -1,9 +1,10 @@
 ---
-name: 'ptc-guide'
-description: "How to use PTC (programmatic tool call)."
+name: 'ptc'
+description: "Use programmatic tool calling (PTC) to batch operations, reduce LLM round-trips, and save context and token costs."
+disable-model-invocation: true
 ---
 
-# Programmatic Tool Call
+# Programmatic Tool Calling
 
 > 必须通过 `RunJS` 沙箱运行。
 

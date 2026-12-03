@@ -380,10 +380,29 @@ const executeLogin = (server) => new Promise((resolve, reject) => {
 const setupDatabase = async () => {
 	$("loading")?.remove();
 
-	let apiEndpoint;
+	let apiEndpoint, defaultUser;
+	const onConfirm = (value) => {
+		let pat;
+		[value, pat] = value.trim().split("@");
+		if (!value) return false;
+
+		if (!value.toLowerCase().startsWith("http") && !value.startsWith('/')) {
+			if (!apiEndpoint) return false;
+			value = apiEndpoint + "v2/"+encodeURIComponent(value);
+		}
+		if (!value.endsWith('/')) value += '/';
+
+		config.db_servers = [value];
+		if (pat) config.db_pat = pat;
+		config._new = true;
+		return executeLogin(value);
+	};
+
 	try {
 		const resp = await fetch(location.href, { method: "HEAD" });
-		apiEndpoint = resp.headers.get('X-AiChat-API')
+		apiEndpoint = resp.headers.get('X-Aint-Server');
+		defaultUser = resp.headers.get('X-Aint-Guest');
+		if (defaultUser) return onConfirm(defaultUser);
 	} catch {}
 	if (import.meta.env.DEV && !apiEndpoint) apiEndpoint = '/api/';
 
@@ -392,24 +411,9 @@ const setupDatabase = async () => {
 		title: "连接数据库",
 		message: `请输入${apiEndpoint ? "用户名" : "数据库服务地址"}。` + (DB_MODE === "mixed" && "\n点击取消使用本地数据库。"),
 		//value: GLOBAL_SETTINGS.filter(s => s.id.startsWith("db_")),
-		placeholder: (apiEndpoint ? "输入用户名（新用户将自动注册）" : ""),
+		placeholder: (apiEndpoint ? "输入用户名（自动注册）" : ""),
 		confirmMessage: "连接",
-		onConfirm(value) {
-			let pat;
-			[value, pat] = value.trim().split("@");
-			if (!value) return false;
-
-			if (!value.toLowerCase().startsWith("http") && !value.startsWith('/')) {
-				if (!apiEndpoint) return false;
-				value = apiEndpoint + "v2/"+encodeURIComponent(value);
-			}
-			if (!value.endsWith('/')) value += '/';
-
-			config.db_servers = [value];
-			if (pat) config.db_pat = pat;
-			config._new = true;
-			return executeLogin(value);
-		},
+		onConfirm,
 		onCancel(value) {
 			if (DB_MODE !== 'mixed') return false;
 			config.db_servers = [':idb:'];
@@ -430,7 +434,7 @@ addEventListener("load", () => {
 	});
 
 	// 登录
-	const serverCount = config.db_servers.length;
+	const serverCount = config.db_servers?.length;
 	if (!isIDB && !serverCount) return setupDatabase();
 
 	// 加载插件

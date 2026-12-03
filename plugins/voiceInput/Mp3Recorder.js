@@ -1,4 +1,4 @@
-import {webviewRequestAudio} from "../../vendor/jsBridge.js";
+import {webviewRequestAudio} from "/vendor/jsBridge.js";
 
 const lameUrl = import.meta.env.DEV ? new URL('/assets/lame.min.mjs', import.meta.url).href : './lame.min.mjs';
 const workletUrl = import.meta.env.DEV ? new URL('/assets/pcm-worklet.js', import.meta.url).href : new URL(/* @vite-ignore */'./pcm-worklet.js', import.meta.url).href;

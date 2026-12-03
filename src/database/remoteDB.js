@@ -21,7 +21,7 @@ import {
 } from "../database.js";
 import {LRUCache} from "@roj234/lru-cache";
 import {sleep, throwDOMException} from "/common/pure-utils.js";
-import {isLanAddress} from "../../common/isLanAddress.js";
+import {isLanAddress} from "/common/isLanAddress.js";
 
 let clientId;
 

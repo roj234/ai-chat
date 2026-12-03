@@ -762,8 +762,8 @@ const maybeFolderTools = new Set(["delete", "mkdir", "copy"]);
  * @return {function(Record<string, any>, AiChat.ToolResponse, AiChat.Conversation): Promise<string | Blob | Object>}
  */
 export const fileAccess = (func) => async (parameters, _, conv) => {
-	// This is Global not per-fs alert
-	const isWriting = destructiveTools.has(func);
+	// 不用担心，模型的工具调用都有schema校验，它根本没法写出这个参数
+	const isWriting = destructiveTools.has(func) && !parameters.ignoreWP;
 	if (conv.fs_readonly && isWriting) throwDOMException("Write-protect is enabled globally", "ReadOnlyError");
 
 	let path, key;
@@ -834,7 +834,7 @@ export const vfsCopyMove = async (src, srcPath, dst, dstPath, move) => {
 	const stat = await callFileSystemFunc(src, 'stat', {path: srcPath, json: true});
 	if (stat.type === 'file') {
 		const content = await callFileSystemFunc(src, 'readRaw', {path: srcPath});
-		await callFileSystemFunc(dst, 'writeRaw', {path: dstPath, content});
+		await callFileSystemFunc(dst, 'writeRaw', {path: dstPath, content, lastModified: content.lastModified});
 	} else {
 		const srcFiles = await callFileSystemFunc(src, 'list', {
 			path: srcPath,
@@ -851,7 +851,7 @@ export const vfsCopyMove = async (src, srcPath, dst, dstPath, move) => {
 		for (const [path] of srcFiles) {
 			await enqueue(async () => {
 				const content = await callFileSystemFunc(src, 'readRaw', {path: srcPath+'/'+path});
-				await callFileSystemFunc(dst, 'writeRaw', {path: dstPath+'/'+path, content});
+				await callFileSystemFunc(dst, 'writeRaw', {path: dstPath+'/'+path, content, lastModified: content.lastModified});
 			});
 		}
 

@@ -1,6 +1,6 @@
 ---
-name: 'wait'
-description: "不阻塞 不轮询 省钱 等待事件通知"
+name: 'wait-guide'
+description: "Handle asynchronous tasks using the 'Wait' tool instead of polling."
 ---
 
 # 等待

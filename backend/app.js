@@ -1,6 +1,6 @@
 import {msgpack_schema, msgpack_schema_version} from "/common/wire-compression-schema.js";
 import {constants, createBrotliCompress, createGzip} from "node:zlib";
-import {NO_CORS, RESPONSE_COMPRESS_LEVEL, RESPONSE_USE_MSGPACK_SCHEMA} from "./config.js";
+import {NO_CORS, RESPONSE_COMPRESS_LEVEL} from "./config.js";
 import {decodeMsg, encodeRawMsg} from "@roj234/msgpack";
 import {Router} from "@roj234/expresso";
 
@@ -137,7 +137,7 @@ export class App {
 
 					let outputStream = res;
 					let encoder, contentType;
-					if (RESPONSE_USE_MSGPACK_SCHEMA && accept.includes('application/vnd.msgpack') && x_msv === msgpack_schema_version) {
+					if (accept.includes('application/vnd.msgpack') && x_msv === msgpack_schema_version) {
 						encoder = (data) => encodeRawMsg(data, (buf, shared) => {
 							outputStream.write(shared ? Buffer.from(buf) : buf);
 						}, {schema: msgpack_schema});
@@ -219,10 +219,12 @@ export class App {
 				let msg = err.message ?? err;
 				if (ctx.errorFilter) msg = ctx.errorFilter(msg, err);
 				try {
+					const isProbablyFileSystemError = err.syscall != null;
+					const code = isProbablyFileSystemError ? 400 : 500;
 					if ((req.headers.accept || '') .includes('application/json')) {
-						ctx.send(err.status || 500, { error: err.code != null ? { ...err, message: msg, __type: 'Error' } : msg });
+						ctx.send(err.status || code, { error: isProbablyFileSystemError ? { ...err, message: msg, __type: 'Error' } : msg });
 					} else {
-						res.writeHead(err.status || 500, { 'Content-Type': 'text/plain;charset=utf-8', ...err.headers });
+						res.writeHead(err.status || code, { 'Content-Type': 'text/plain;charset=utf-8', ...err.headers });
 						res.end(msg);
 					}
 				} catch {}

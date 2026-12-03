@@ -74,12 +74,13 @@ const copyFile = (name, toBase, conv) => {
 	}).then(blob => {
 		return writeBinary({
 			path: toBase+name,
-			content: blob
+			content: blob,
+			ignoreWP: true
 		}, 0, conv);
 	})
 }
 
-const SKILL_VERSION = "3";
+const SKILL_VERSION = "4";
 const nothing = {};
 
 EVENT_BUS.on('convCacheClear', (conv) => { delete conv[SKILL_INFO]; });
@@ -97,16 +98,13 @@ export async function getSkillCache(conv) {
 					limit: 1,
 					noTruncate: true,
 				}, 0, conv);
-				if (version !== SKILL_VERSION) throw '';
+				if (version < SKILL_VERSION) throw '';
 			} catch {
 				const aintSkills = await glob({
 					path: "~/skills",
 					pattern: "aint-*",
 					json: true
 				}, nothing, conv);
-
-				const fs = conv.mnt.skills;
-				fs.fs_readonly = false;
 
 				await Promise.allSettled(aintSkills.map(data => deleteFile({path: "~/skills/"+data[0]}, nothing, conv)));
 
@@ -119,10 +117,10 @@ export async function getSkillCache(conv) {
 					copyFile("aint-wait/watch-window.js", "~/skills/", conv),
 					copyFile("aint-comfy/SKILL.md", "~/skills/", conv),
 					copyFile("aint-comfy/comfy.d.ts", "~/skills/", conv),
-					writeFile({ path: "~/skills/.aint-skill-version", content: SKILL_VERSION, overwrite: true }, nothing, conv),
+					copyFile("aint-rpm/SKILL.ts", "~/skills/", conv),
+					writeFile({ path: "~/skills/.aint-skill-version", content: SKILL_VERSION, overwrite: true, ignoreWP: true }, nothing, conv),
 					EVENT_BUS.post(['initSkills'], conv, writeFile)
 				]);
-				p.finally(() => fs.fs_readonly = true);
 				await p;
 			}
 		}
@@ -175,7 +173,7 @@ registerToolset("Skills", "技能\n让模型按任务加载对应的操作指南
 		return (await getSkillCache(conv)).prompt;
 	},
 	onActivated(conv) {
-		(conv.mnt || (conv.mnt = {}))["skills"] = {
+		(conv.mnt ??= {})["skills"] = {
 			fs_builtin: true,
 			fs_base: "skills",
 			fs_name: "技能目录",

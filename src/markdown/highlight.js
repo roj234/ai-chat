@@ -162,7 +162,7 @@ const heightCheckFunc = () => {
  * @param {boolean} is_finished
  * @return {boolean}
  */
-export const highlight = (code, language, node, is_finished) => {
+export const highlight = (code, language, node, is_finished, options) => {
 	if (!code) return true;
 	if (!node.className) node.className = "hljs";
 	if (is_finished) node.dataset.finished = '1';
@@ -198,11 +198,11 @@ export const highlight = (code, language, node, is_finished) => {
 			if (language && (p = loadLanguage(language))) {
 				if (renderableLanguages.has(language)) {
 					const codeBlock = node.parentElement;
-					const stickyBar = node.previousElementSibling;
-					const codeHeader = stickyBar.firstElementChild;
-					if (codeHeader.firstElementChild.dataset.name || language !== 'html' || (code.startsWith("<html") || code.startsWith("<!DOCTYPE"))) {
+					if (!options.noFrame && (codeBlock.dataset.name || language !== 'html' || (code.startsWith("<html") || code.startsWith("<!DOCTYPE")))) {
 						codeBlock.classList.add("html-preview");
 
+						const stickyBar = node.previousElementSibling;
+						const codeHeader = stickyBar.firstElementChild;
 						codeHeader.className = "-bar";
 						stickyBar.prepend(<div className="-tabs" role="tablist">
 							<button className="btn ri-code-s-slash-line" onClick={e => {

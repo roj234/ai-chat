@@ -3,7 +3,6 @@ import {ToolCallCard} from "./ToolCallCard.jsx";
 import {
 	$cleanup,
 	$computed,
-	$derived,
 	$foreach,
 	$state,
 	$unwatch,
@@ -23,6 +22,7 @@ import {
 	auxMainlyTouch,
 	auxSmallScreen,
 	config,
+	CURRENT_EDITING,
 	EditableMessageRoles,
 	EVENT_BUS,
 	LOG_CACHE,
@@ -50,14 +50,21 @@ import {
 import {callCreateAudioPlayer, callPreviewImage} from "../utils/preview-bridge.js";
 import "./MessageList.css";
 import "./TimelineDivider.css";
-import {getToolName, getToolParameters, TOOL_IS_RUNNING, toolScriptRegistry, undoToolCalls} from "../toolset.js";
+import {
+	createToolNameLookup,
+	getToolName,
+	getToolParameters,
+	TOOL_IS_RUNNING,
+	toolScriptRegistry,
+	undoToolCalls
+} from "../toolset.js";
 import {getImmediateMessages, markMessageDirty} from "../database.js";
 import {NestedMap} from "unconscious/common/NestedMap.js";
 import {cloneMessage, enableBranches, switchBranch} from "../utils/BranchManager.js";
 import {PINNED, VirtualList} from "unconscious/common/VirtualList.js";
 import {EditWidget} from "./EditWidget.jsx";
 
-import {openMenu, openModal} from "./Layer.js";
+import {openMenu, openModal, showToast} from "./Layer.js";
 import {ToolCallEditor} from "./ToolCallEditor.jsx";
 import {StatusPill} from "./StatusPill.jsx";
 import {UsageBlock} from "./UsageBlock.jsx";
@@ -68,7 +75,6 @@ import {AUDIO_MIMES, IMAGE_MIMES, TEXT_MIMES} from "./UserInputComposer.jsx";
 import {openJsonEditor} from "./JsonEditor.jsx";
 import {createWaveNav} from "./WaveNav.jsx";
 
-const CURRENT_EDITING = debugSymbol("EditingNow");
 const isEditing = message => (selectedConversation[CURRENT_EDITING] === message);
 
 /** 组合工具调用：某一组的展开状态，存放在该组第一条消息上 */
@@ -81,9 +87,7 @@ const LATEST_OBJ = debugSymbol("ChunkData");
  * @param {number} ms
  * @return {string}
  */
-const formatElapsed = ms => {
-	return formatDuration(ms / 1000);
-};
+const formatElapsed = ms => formatDuration(ms / 1000);
 
 /**
  *
@@ -409,8 +413,8 @@ const chunkGather = (message, chunks, index, messages, __isPTC) => {
 				});
 			}
 
-			const ptc = response?.delegatedCalls;
-			if (ptc) chunkGather(ptc, chunks, -1, null, true);
+			const scriptTools = response?.delegatedCalls;
+			if (scriptTools) chunkGather(scriptTools, chunks, -1, null, true);
 		}
 	}
 
@@ -420,7 +424,7 @@ const chunkGather = (message, chunks, index, messages, __isPTC) => {
 	} else {
 		switch (error.name) {
 			case 'disconnect': error = '网络波动，试试点输入框的【继续】'; break;
-			case 'refusal': error = '输出被拒绝\n'+error.message; break;
+			case 'refusal': error = ('输出被内容审核拒绝\n'+error.message).trim(); break;
 			case 'early_stop': error = 'API错误\n连接在收到 finish_reason 前被服务端断开'; break;
 			case 'network_error': error = `API错误 (${error.status})\n`+error.message; break;
 			case 'stream_error': error = `SSE流错误\n`+error.message; break;
@@ -515,312 +519,17 @@ function chunkKeyFunc(message, chunk) {
 //region 悬浮按钮处理
 
 const copyBtn = <button data-action="copy" title="复制" className="ri-file-copy-line ghost" />;
+const exitMultiSelBtn = <button data-action='desel' title="折叠为单条消息" className="ri-collapse-vertical-line ghost" />;
 const editBtn = <button data-action="edit" title="编辑" className="ri-edit-2-fill ghost" />;
 const saveBtn = <button data-action="save" title="保存" className="ri-check-line ghost" />;
 const insertThinkBtn = <button data-action="think" title="插入思考" className="ri-ai-generate-text ghost" />;
 const insertToolBtn = <button data-action="tool" title="插入工具调用" className="ri-tools-line ghost" />;
-const menuBtn = <button data-action='extra' title="更多" className="ri-menu-line ghost" />
+const menuBtn = <button data-action='extra' title="更多" className="ri-menu-line ghost" />;
 
-const buttonOrder = [editBtn, copyBtn, saveBtn, insertThinkBtn, insertToolBtn, menuBtn];
-
-/**
- * 更新悬浮按钮
- * @param {AiChat.MessageListItem} m
- * @param {HTMLSpanElement} container
- */
-function updateButtons(m, container) {
-	const {index, end_index, content, key} = m;
-	const role = key.role;
-
-	const buttons = [];
-	const notGenerating = !unconscious(abortCompletion);
-	const isLast = (end_index ? end_index === messages.length : index === messages.length-1);
-	const mayChange = (!selectedConversation[CURRENT_EDITING]) && (!isLast || notGenerating) && EditableMessageRoles.has(role);
-
-	const mayModification = notGenerating && mayChange && null == key.label;
-	if (mayModification) buttons.push(editBtn);
-
-	if (!isEditing(key)) {
-		// 有内容才能复制
-		if ((!isLast || notGenerating) && (key[MessageCopyHandler] || unconscious(content).find(item => item.text))) buttons.push(copyBtn);
-		if (notGenerating && mayChange) buttons.push(menuBtn);
-	} else {
-		buttons.push(saveBtn);
-		if (role === "assistant") {
-			if (!key.think) {
-				buttons.push(insertThinkBtn);
-			}
-			if (config.modalities.includes("tool") || key.tool_responses) {
-				buttons.push(insertToolBtn);
-			}
-		}
-	}
-
-	const children = [...container.children];
-	let j = 0;
-
-	outer:
-	for (let i = 0; i < buttonOrder.length; i++){
-		const element = buttonOrder[i];
-		if (!buttons.includes(element)) continue;
-
-		while (j < children.length) {
-			const el = children[j++];
-			if (element.dataset.action === el.dataset.action) continue outer;
-			el.remove();
-		}
-
-		container.append(element.cloneNode(true));
-	}
-
-	while (j < children.length) children[j++].remove();
-
-	container.style.display = buttons.length ? '' : 'none';
-}
+const buttonOrder = [exitMultiSelBtn, editBtn, copyBtn, saveBtn, insertThinkBtn, insertToolBtn, menuBtn];
 
 const BRANCH_TEMP_ID = -3;
 
-/**
- * @param {import("unconscious").Reactive<AiChat.Conversation>} selectedConversation
- * @param {import("unconscious").Reactive<AiChat.Message[]>} messages
- * @param {PointerEvent} ev
- * @param {string} [overrideAction]
- */
-const buttonOnLeft = (selectedConversation, messages, ev, overrideAction) => {
-	const btn = ev.target.closest(".btn-line button[data-action]");
-	if (!btn) return;
-
-	/**
-	 * @type {AiChat.Message & {
-	 *     index: number,
-	 *     end_index: number,
-	 *     key: AiChat.Message
-	 * }}
-	 */
-	let self = ev.target.closest(".msg")._identity;
-	const vl = ev.target.closest("._vl")._vl;
-
-	const conv = unconscious(selectedConversation);
-	const message = messages[self.end_index - 1] ?? self.key;
-	let msgs = unconscious(messages);
-
-	switch (overrideAction ?? btn.dataset.action) {
-		case "copy": {
-			const m = message[MessageCopyHandler]?.() || getTextContent(self);
-			if (window.ClipboardItem) {
-				copyWithAnimation([new ClipboardItem({
-					'text/html': new Blob([renderMarkdownToString(m)], {type: 'text/html'}),
-					'text/plain': new Blob([m], {type: 'text/plain'})
-				})], btn);
-			} else {
-				// FUCK Secure Context
-				copyWithAnimation(m, btn);
-			}
-		}
-		break;
-		case "regen": {
-			if (!selectedConversation.bm_leaf) {
-				messages.value = msgs = enableBranches(selectedConversation);
-			}
-
-			/** @type {AiChat.BranchManager} */
-			const old = [...msgs];
-			msgs.setLeaf(msgs[self.index-1]);
-			switchBranch(old, msgs, conv);
-			submitUserChatMessage();
-			$update(messages);
-		}
-		break;
-		case "undo": {
-			const end = self.end_index;
-			deleteMessage(end - 1, end);
-		}
-		break;
-		case "del": {
-			const end = self.end_index || (self.index + 1);
-			if (end !== msgs.length) {
-				if (messages.slice(self.index, end).some(m => m.tool_calls)) {
-					openModal({
-						title: `不允许删除带工具调用的中间消息`,
-						message: `这是为了保证【工具调用】状态正确回溯。
-使用【编辑并重发】或【重新生成】选项避免物理删除。
-或使用【删除后续】。`,
-					});
-					return;
-				}
-			}
-
-			deleteMessage(self.index, end);
-		}
-		break;
-		case "think": {
-			message.think = {
-				title: "手动插入的思考",
-				content: "",
-				format: "rc"
-			};
-			$update(updateMessageUI);
-		}
-		break;
-		case "tool": {
-			if (!message.tool_calls) {
-				message.tool_calls = [];
-				message.tool_responses = [];
-			}
-			message.tool_calls.push({
-				id: "tc_"+getRandomString(8),
-				type: "function",
-				function: {}
-			});
-			message.tool_responses.push({});
-			$update(updateMessageUI);
-		}
-		break;
-		case "branch": {
-			if (!selectedConversation.bm_leaf) {
-				messages.value = msgs = enableBranches(selectedConversation);
-			}
-
-			const clonedMessages = [...msgs];
-			const clonedMessage = cloneMessage(message);
-			clonedMessage.id = BRANCH_TEMP_ID;
-			clonedMessage.time = Date.now();
-			clonedMessage[PINNED] = true;
-			selectedConversation[CURRENT_EDITING] = clonedMessages[self.index] = clonedMessage;
-			messages.value = clonedMessages;
-		}
-		break;
-		case "edit": {
-			delete message.error;
-			const fr = message.finish_reason;
-			if (fr === 'error') message.finish_reason = 'stop';
-
-			selectedConversation[CURRENT_EDITING] = message;
-			self[PINNED] = true;
-
-			// 爷不管了，直接更新HTML
-			vl.setItem(vl.findIndex(self), self);
-			if (!message.content || self.end_index) $update(updateMessageUI);
-		}
-		break;
-		case "save": {
-			markMessageDirty(message);
-			selectedConversation[CURRENT_EDITING] = null;
-			self[PINNED] = false;
-			vl.setItem(vl.findIndex(self), self);
-
-			if (message.id === BRANCH_TEMP_ID) {
-				messages.value = msgs = getImmediateMessages(unconscious(selectedConversation));
-				delete message.id;
-				// cloned message
-				const old = [...msgs];
-				msgs.branchAt(msgs.parentOf(message), message);
-				switchBranch(old, msgs, conv);
-			} else {
-				$update(messages);
-			}
-		}
-		break;
-		case "edit2": {
-			openJsonEditor(`conv/${selectedConversation.id}/${message.id}`,
-				(w) => {
-					let skipNext;
-					const data = $state();
-					const setValue = async (obj) => {
-						const changedMessage = await decodeObjects(obj);
-
-						const id = message.id;
-
-						Object.keys(message).forEach(item => { delete message[item]; });
-						Object.assign(message, changedMessage);
-
-						message.id = id;
-						markMessageDirty(message);
-						$update(messages);
-						skipNext = true;
-					}
-
-					const syncToEditor = () => {
-						if (skipNext) skipNext = false;
-						else {
-							const mapping = new Map;
-							encodeObjects(message, mapping).then(() => {
-								data.value = inspect(message, mapping.size ? (_, value) => mapping.get(value) ?? value : null);
-							});
-						}
-					}
-
-					$watch(messages, syncToEditor);
-					$cleanup(w, () => $unwatch(messages, syncToEditor));
-
-					return [data, setValue];
-				},
-			);
-		}
-		break;
-		case "extra": {
-			const {index, end_index, content, key} = self;
-			const role = key.role;
-
-			const isLast = (end_index ? end_index === messages.length : index === messages.length-1);
-			const isComposite = end_index > index + 1;
-
-			const items = [];
-
-			const editRaw = [
-				{label: '编辑 JSON', icon: "ri-braces-line", act() {
-						buttonOnLeft(selectedConversation, messages, ev, 'edit2');
-					}},
-				{ sep: true },
-			]
-
-			if (end_index && role === 'assistant') {
-				items.push(
-					{label: '重新生成', icon: "ri-loop-right-line", act() {
-						buttonOnLeft(selectedConversation, messages, ev, 'regen');
-					}},
-					{ sep: true },
-					...editRaw,
-				);
-				if (isComposite) {
-					items.push(
-						{label: '撤销最后一步', icon: "ri-arrow-go-back-line", disabled: !isLast, danger: true, act() {
-							buttonOnLeft(selectedConversation, messages, ev, 'undo');
-						}},
-					);
-				}
-			} else {
-				if (role === 'user' && !isLast) {
-					items.push(
-						{label: '编辑并重发', icon: "ri-git-fork-line", act: () => {
-							buttonOnLeft(selectedConversation, messages, ev, 'branch');
-						}},
-						{ sep: true },
-					)
-				}
-				items.push(...editRaw);
-			}
-
-			items.push({label: '删除', icon: "ri-delete-bin-line", danger: true, act: () => {
-				buttonOnLeft(selectedConversation, messages, ev, 'del');
-			}});
-
-			if (!isLast) items.push({label: '从此处删除', icon: "ri-scissors-line", danger: true, act: (ev) => {
-				openModal({
-					title: "删除后续所有消息？",
-					message: `共 ${msgs.length - self.index} 条`,
-					onConfirm() {
-						deleteMessage(self.index, msgs.length);
-					},
-					accent: 'danger',
-					confirmMessage: '删除'
-				})
-			}});
-
-			openMenu(ev, vl.dom, items, true);
-		}
-	}
-};
 
 /**
  * 删除消息并撤销他们对上下文的修改
@@ -837,7 +546,7 @@ function deleteMessage(start, end) {
 
 function getBranchChunk(messages, message, chunks) {
 	const info = messages.getBranchInfo?.(message);
-	if (info && message.id !== BRANCH_TEMP_ID) {
+	if (info && info[1] > 1 && message.id !== BRANCH_TEMP_ID) {
 		chunks.push({
 			type: "branch",
 			current: info[0],
@@ -929,7 +638,7 @@ class MessageListItem {
 					chunkGather(message, chunks, i, messages);
 
 					let {content, think} = message;
-					if (content || messages[i+1]?.label != null/* check for injected user message */) {
+					if (content || (i + 1 === end_index && end_index < messages.length)) {
 						if (think) selfBegin++;
 						const self = chunks.splice(selfBegin);
 
@@ -1067,6 +776,8 @@ const roleSelection = ["system", "user", "assistant"];
  * @constructor
  */
 export function MessageList({messages, navBar }) {
+	const reactiveConv = selectedConversation;
+
 	let hoverElement;
 
 	function findButtonContainer(node) {
@@ -1080,14 +791,14 @@ export function MessageList({messages, navBar }) {
 	$watch([messages, updateMessageUI, abortCompletion], () => {
 		if (auxMainlyTouch || auxKeyboardOnly) {
 			for (let node of vl.dom.children) {
-				updateButtons(node._identity, findButtonContainer(node));
+				updateButtons(node._identity, findButtonContainer(node), messages);
 			}
 		} else {
 			if (!hoverElement?.isConnected) {
 				hoverElement = null;
 				return;
 			}
-			updateButtons(hoverElement._identity, findButtonContainer(hoverElement));
+			updateButtons(hoverElement._identity, findButtonContainer(hoverElement), messages);
 		}
 	}, false);
 
@@ -1112,6 +823,333 @@ export function MessageList({messages, navBar }) {
 		</div>;
 	}
 
+	const editHandle = $state();
+
+	//region 悬浮按钮处理
+	/**
+	 * 更新悬浮按钮
+	 * @param {AiChat.MessageListItem} m
+	 * @param {HTMLSpanElement} container
+	 */
+	function updateButtons(m, container) {
+		const {index, end_index, content, key} = m;
+		const role = key.role;
+
+		const buttons = [];
+		const notGenerating = !unconscious(abortCompletion);
+		const isLast = (end_index ? end_index === messages.length : index === messages.length-1);
+		const mayChange = (!reactiveConv[CURRENT_EDITING]) && (!isLast || notGenerating) && EditableMessageRoles.has(role);
+
+		const mayModification = notGenerating && mayChange && null == key.label;
+		if (mayModification) {
+			buttons.push(editBtn);
+			if (unconscious(editHandle)) buttons.push(exitMultiSelBtn);
+		}
+
+		if (!isEditing(key)) {
+			// 有内容才能复制
+			if ((!isLast || notGenerating) && (key[MessageCopyHandler] || unconscious(content).find(item => item.text))) buttons.push(copyBtn);
+			if (notGenerating && mayChange) buttons.push(menuBtn);
+		} else {
+			buttons.push(saveBtn);
+			if (role === "assistant") {
+				if (!key.think) {
+					buttons.push(insertThinkBtn);
+				}
+				if (config.modalities.includes("tool") || key.tool_responses) {
+					buttons.push(insertToolBtn);
+				}
+			}
+		}
+
+		const children = [...container.children];
+		let j = 0;
+
+		outer:
+		for (let i = 0; i < buttonOrder.length; i++){
+			const element = buttonOrder[i];
+			if (!buttons.includes(element)) continue;
+
+			while (j < children.length) {
+				const el = children[j++];
+				if (element.dataset.action === el.dataset.action) continue outer;
+				el.remove();
+			}
+
+			container.append(element.cloneNode(true));
+		}
+
+		while (j < children.length) children[j++].remove();
+
+		container.style.display = buttons.length ? '' : 'none';
+	}
+
+	/**
+	 * @param {PointerEvent} ev
+	 * @param {string} [overrideAction]
+	 */
+	const buttonOnLeft = (ev, overrideAction) => {
+		const btn = ev.target.closest(".btn-line button[data-action]");
+		if (!btn) return;
+
+		/**
+		 * @type {AiChat.Message & {
+		 *     index: number,
+		 *     end_index: number,
+		 *     key: AiChat.Message
+		 * }}
+		 */
+		let self = ev.target.closest(".msg")._identity;
+		const vl = ev.target.closest("._vl")._vl;
+
+		const conv = unconscious(reactiveConv);
+		const message = messages[self.end_index - 1] ?? self.key;
+		let msgs = unconscious(messages);
+
+		switch (overrideAction ?? btn.dataset.action) {
+			case "copy": {
+				const m = message[MessageCopyHandler]?.() || getTextContent(self);
+				if (window.ClipboardItem) {
+					copyWithAnimation([new ClipboardItem({
+						'text/html': new Blob([renderMarkdownToString(m)], {type: 'text/html'}),
+						'text/plain': new Blob([m], {type: 'text/plain'})
+					})], btn);
+				} else {
+					// FUCK Secure Context
+					copyWithAnimation(m, btn);
+				}
+			}
+			break;
+			case "regen": {
+				if (!reactiveConv.bm_leaf) {
+					messages.value = msgs = enableBranches(reactiveConv);
+				}
+
+				/** @type {AiChat.BranchManager} */
+				const old = [...msgs];
+				msgs.setLeaf(msgs[self.index-1]);
+				switchBranch(old, msgs, conv);
+				submitUserChatMessage();
+				$update(messages);
+			}
+			break;
+			case "undo": {
+				const end = self.end_index;
+				deleteMessage(end - 1, end);
+			}
+			break;
+			case "del": {
+				const end = self.end_index || (self.index + 1);
+				if (end !== msgs.length) {
+					if (messages.slice(self.index, end).some(m => {
+						const resp = m.tool_responses;
+						if (resp) {
+							for (let i = 0; i < resp.length; i++) {
+								try {
+									if (resp[i]?.time && toolScriptRegistry[createToolNameLookup(conv).get(m.tool_calls[i].function.name)]?.undo) {
+										return true;
+									}
+								} catch {
+									return true;
+								}
+							}
+						}
+					})) {
+						openModal({
+							title: `正在删除对话中间的工具调用`,
+							message: `部分工具的变更仅支持从末尾依次撤销，直接从中间删除可能引发状态错乱。
+建议改用【编辑并重发】或【重新生成】，
+也可选择【删除后续】所有消息来安全回退。`,
+
+							confirmMessage: "强制删除",
+							accent: "danger",
+							onConfirm() {
+								deleteMessage(self.index, end);
+							}
+						});
+						return;
+					}
+				}
+
+				deleteMessage(self.index, end);
+			}
+			break;
+			case "think": {
+				message.think = {
+					title: "手动插入的思考",
+					content: "",
+					format: "rc"
+				};
+				$update(updateMessageUI);
+			}
+			break;
+			case "tool": {
+				if (!message.tool_calls) {
+					message.tool_calls = [];
+					message.tool_responses = [];
+				}
+				message.tool_calls.push({
+					id: "tc_"+getRandomString(8),
+					type: "function",
+					function: {}
+				});
+				message.tool_responses.push({});
+				$update(updateMessageUI);
+			}
+			break;
+			case "branch": {
+				if (!reactiveConv.bm_leaf) {
+					messages.value = msgs = enableBranches(reactiveConv);
+				}
+
+				const clonedMessages = [...msgs];
+				const clonedMessage = cloneMessage(message);
+				clonedMessage.id = BRANCH_TEMP_ID;
+				clonedMessage.time = Date.now();
+				clonedMessage[PINNED] = true;
+				reactiveConv[CURRENT_EDITING] = clonedMessages[self.index] = clonedMessage;
+				messages.value = clonedMessages;
+			}
+			break;
+			case "desel": {
+				editHandle.value = null;
+			}
+			break;
+			case "edit": {
+				if (self.end_index !== self.index + 1) {
+					editHandle.value = message;
+					showToast('已展开合并消息，并将最后一条切入编辑模式\n您可以选择需要编辑的消息或重新合并');
+				}
+
+				delete message.error;
+				const fr = message.finish_reason;
+				if (fr === 'error') message.finish_reason = 'stop';
+
+				reactiveConv[CURRENT_EDITING] = message;
+				self[PINNED] = true;
+
+				// 爷不管了，直接更新HTML
+				vl.setItem(vl.findIndex(self), self);
+			}
+			break;
+			case "save": {
+				markMessageDirty(message);
+				reactiveConv[CURRENT_EDITING] = null;
+				self[PINNED] = false;
+				vl.setItem(vl.findIndex(self), self);
+
+				if (message.id === BRANCH_TEMP_ID) {
+					messages.value = msgs = getImmediateMessages(unconscious(reactiveConv));
+					delete message.id;
+					// cloned message
+					const old = [...msgs];
+					msgs.branchAt(msgs.parentOf(message), message);
+					switchBranch(old, msgs, conv);
+				} else {
+					$update(messages);
+				}
+			}
+			break;
+			case "edit2": {
+				openJsonEditor(`conv/${reactiveConv.id}/${message.id}`, (w) => {
+					let skipNext;
+					const data = $state();
+					const setValue = async (obj) => {
+						const changedMessage = await decodeObjects(obj);
+
+						const id = message.id;
+
+						Object.keys(message).forEach(item => { delete message[item]; });
+						Object.assign(message, changedMessage);
+
+						message.id = id;
+						markMessageDirty(message);
+						$update(messages);
+						skipNext = true;
+					}
+
+					const syncToEditor = () => {
+						if (skipNext) skipNext = false;
+						else {
+							const mapping = new Map;
+							encodeObjects(message, mapping).then(() => {
+								data.value = inspect(message, mapping.size ? (_, value) => mapping.get(value) ?? value : null);
+							});
+						}
+					}
+
+					$watch(messages, syncToEditor);
+					$cleanup(w, () => $unwatch(messages, syncToEditor));
+
+					return [data, setValue];
+				});
+			}
+			break;
+			case "extra": {
+				const {index, end_index, content, key} = self;
+				const role = key.role;
+
+				const isLast = (end_index ? end_index === messages.length : index === messages.length-1);
+				const isComposite = end_index > index + 1;
+
+				const items = [];
+
+				const editRaw = [
+					{label: '编辑 JSON', icon: "ri-braces-line", act() {
+						buttonOnLeft(ev, 'edit2');
+					}},
+					{ sep: true },
+				]
+
+				if (end_index && role === 'assistant') {
+					items.push(
+						{label: '重新生成', icon: "ri-loop-right-line", act() {
+							buttonOnLeft(ev, 'regen');
+						}},
+						{ sep: true },
+						...editRaw,
+					);
+					if (isComposite) {
+						items.push(
+							{label: '撤销最后一步', icon: "ri-arrow-go-back-line", disabled: !isLast, danger: true, act() {
+								buttonOnLeft(ev, 'undo');
+							}},
+						);
+					}
+				} else {
+					if (role === 'user' && !isLast) {
+						items.push(
+							{label: '编辑并重发', icon: "ri-git-fork-line", act: () => {
+								buttonOnLeft(ev, 'branch');
+							}},
+							{ sep: true },
+						)
+					}
+					items.push(...editRaw);
+				}
+
+				items.push({label: '删除', icon: "ri-delete-bin-line", danger: true, act: () => {
+					buttonOnLeft(ev, 'del');
+				}});
+
+				if (!isLast) items.push({label: '从此处删除', icon: "ri-scissors-line", danger: true, act: (ev) => {
+					openModal({
+						title: "删除后续所有消息？",
+						message: `共 ${msgs.length - self.index} 条`,
+						onConfirm() {
+							deleteMessage(self.index, msgs.length);
+						},
+						accent: 'danger',
+						confirmMessage: '删除'
+					})
+				}});
+
+				openMenu(ev, vl.dom, items, true);
+			}
+		}
+	};
+	//endregion
+
 	/**
 	 * @param {AiChat.MessageListItem} item
 	 * @return {JSX.Element}
@@ -1133,15 +1171,13 @@ export function MessageList({messages, navBar }) {
 			<div className="body">{chunkRenderer(item)}</div>
 			{!auxSmallScreen ? null : buttonDiv}
 		</div>;
-
-		if ((auxKeyboardOnly|auxMainlyTouch) || hoverElement?._identity === item)
-			updateButtons(item, buttons);
 		return div;
 	};
 
 	const vl = new VirtualList({
 		itemHeight: 1000,
 		overscan: 500,
+		//noEager: true,
 		keyFunc: (item) => item.key,
 		onReuse(node, item) {
 			const msg = item.key;
@@ -1150,11 +1186,16 @@ export function MessageList({messages, navBar }) {
 				nodes[0].textContent = roleName(item);
 				nodes[1].textContent = formatDate('Y-m-d H:i:s', msg.time ?? null);
 			}
+
+			if ((auxKeyboardOnly|auxMainlyTouch) || hoverElement?._identity === item) {
+				const buttons = node.querySelector(':scope > .btn-line').children[0];
+				updateButtons(item, buttons);
+			}
 		},
 		renderer: renderBlock
 	});
 
-	vl.dom.addEventListener("click", buttonOnLeft.bind(null, selectedConversation, messages));
+	vl.dom.addEventListener("click", buttonOnLeft);
 	vl.dom.addEventListener("click", copyCodeEventHandler);
 
 	const blocks = $computed((oldBlocks) => {
@@ -1175,15 +1216,31 @@ export function MessageList({messages, navBar }) {
 			while (pos < lim && oldBlocks[pos].key !== message) pos++;
 			item = pos < lim ? oldBlocks[pos++] : new MessageListItem(message);
 
-			if (config.combineToolCalls && message.role === 'assistant') {
+			if (message.role === 'assistant') {
+				const ce = unconscious(editHandle);
+				let hasEdit = ce === message;
 				for (; i < arr.length; i++) {
 					const next = arr[i];
 					// 1. 如果不是工具调用也不允许合并就直接停
 					// 2. 下一条消息的combine也必须为真
 					if ((message.role === 'assistant' ? !message.tool_calls : !MessageRoles[message.role]?.combine)
-						|| (next.role !== 'assistant' && !MessageRoles[next.role]?.combine)
-						|| isEditing(next)) break;
+						|| (next.role !== 'assistant' && !MessageRoles[next.role]?.combine)) break;
+
+					hasEdit |= ce === next;
 					message = next;
+				}
+
+				if (hasEdit) {
+					item.markDirty(arr, start, start+1);
+					out.push(item);
+					for (let j = start+1; j < i; j++) {
+						let message = arr[j];
+						while (pos < lim && oldBlocks[pos].key !== message) pos++;
+						item = pos < lim ? oldBlocks[pos++] : new MessageListItem(message);
+						item.markDirty(arr, j, j+1);
+						out.push(item);
+					}
+					continue;
 				}
 			}
 
@@ -1193,10 +1250,7 @@ export function MessageList({messages, navBar }) {
 
 		vl.itemHeight = out.length > 10000 ? 17800000 / out.length : innerHeight;
 		return out;
-	}, [
-		messages, updateMessageUI,
-		$derived(config.combineToolCalls),
-	]);
+	}, [messages, updateMessageUI, editHandle]);
 	$watch(blocks, () => {vl.setItems(unconscious(blocks));});
 
 

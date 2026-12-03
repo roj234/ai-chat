@@ -1,7 +1,7 @@
 {
 	"name": "ai-chat",
 	"private": true,
-	"version": "4.14.0",
+	"version": "5.0.0",
 	"type": "module",
 	"scripts": {
 		"dev": "ie dev",
@@ -10,6 +10,7 @@
 		"build:app": "ie build --config vite.app.config.js",
 		"build": "ie build && node build_server.js",
 		"preview": "ie preview",
+		"test": "node --import ./test/node/register.mjs --test test/*.node.test.js",
 		"postinstall": "node ./misc/prune-hljs.mjs"
 	},
 	"devDependencies": {

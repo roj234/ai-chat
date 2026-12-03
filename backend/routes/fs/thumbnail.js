@@ -153,7 +153,6 @@ export class ThumbnailManager {
       PRAGMA synchronous = NORMAL;
       PRAGMA page_size = ${PAGE_SIZE};
       PRAGMA auto_vacuum = INCREMENTAL;
-      PRAGMA cache_size = -65536;
     `);
         // 真正的磁盘硬顶：到顶 INSERT 会 SQLITE_FULL
         this.db.exec(`PRAGMA max_page_count = ${Math.floor(maxBytes / PAGE_SIZE)}`);

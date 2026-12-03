@@ -117,13 +117,14 @@ function createBranchManager(conv, messages) {
 			m[INDEX] = i;
 		}
 
- 		conv.bm_leaf = leaf[INDEX];
+		conv.bm_leaf = leaf[INDEX];
 		return inUse;
 	};
 
 	// 禁用分支管理器
 	const deactivate = () => {
 		delete conv.bm_leaf;
+		for (const m of messages) delete m[CHILDREN];
 		updatePath();
 
 		// 不再真实禁用对象，否则很容易出问题，反正刷新了也会没
@@ -321,6 +322,8 @@ function createBranchManager(conv, messages) {
 		} finally {
 			if (!inUse) deactivate();
 		}
+
+		return !inUse;
 	};
 
 	const path = [];
@@ -348,7 +351,7 @@ function createBranchManager(conv, messages) {
 			const last = path.at(-1);
 			if (last) {
 				if (remove(last)) {
-					if (path[0] === SENTRY) updatePath();
+					if (messages[0] === SENTRY) updatePath();
 				} else {
 					Array.prototype.pop.apply(path);
 				}
@@ -381,6 +384,8 @@ function createBranchManager(conv, messages) {
 
 			if (deleteCount === undefined) deleteCount = len - start;
 			else deleteCount = Math.min(len - start, Math.max(0, deleteCount | 0));
+
+			const removed = deleteCount ? path.slice(start, start + deleteCount) : [];
 
 			block:
 			if (deleteCount) {
@@ -428,7 +433,6 @@ function createBranchManager(conv, messages) {
 				_updateIndices(bak);
 			}
 
-			const removed = Array.prototype.splice.call(path, start, deleteCount);
 			if (messages[0] === SENTRY) updatePath();
 			return removed;
 		},
@@ -453,7 +457,7 @@ function createBranchManager(conv, messages) {
 			return siblings && [siblings.indexOf(message), siblings.length];
 		},
 		/**
-         * 检查从指定消息开始（含自身）到叶子节点的路径上是否存在分支点（未使用）。
+		 * 检查从指定消息开始（含自身）到叶子节点的路径上是否存在分支点（未使用）。
 		 * 用于删除操作前判断后续消息是否包含分支，以决定是否弹出警告。
 		 * @param {AiChat.Message} message
 		 * @returns {boolean} 如果从该消息到叶子的路径上存在分支点则返回 true
@@ -516,6 +520,7 @@ function createBranchManager(conv, messages) {
 			}
 
 			if (skipUpdate) return;
+			conv.bm_leaf = leaf[INDEX];
 			updatePath();
 			return path[start];
 		},

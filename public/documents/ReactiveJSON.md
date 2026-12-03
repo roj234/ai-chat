@@ -57,7 +57,7 @@ const schema = {
 ```javascript
 import {$update, unconscious} from "unconscious";
 import {messages} from "/src/states.js";
-import {runSchemaRole, USER_PROMPT} from "/plugins/rpg/core.js";
+import {USER_PROMPT} from "/plugins/pluginApi.js";
 
 const ID = 'my/storyEngine';
 

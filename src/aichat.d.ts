@@ -224,6 +224,7 @@ declare global {
             maxContext: number
 
             jsonSupport: 0 | 1 | 2 | 3
+            toolChoiceSupport: 0 | 1 | 2
         }
 
         type SamplingConfig = {
@@ -297,7 +298,6 @@ declare global {
 
             nickname: string;
 
-            combineToolCalls: 0 | 1,
             expandThinkBlock: 0 | 1,
             checkUpdate: 0 | 1,
 
@@ -533,9 +533,12 @@ declare global {
             stream?: boolean,
             noImage?: boolean,
             trusted?: boolean,
+            external?: boolean,
 
-            fs?: AiChat.FileSystemInstance,
+            fs?: FileSystemInstance,
             base?: string,
+
+            conversation?: Conversation;
         }
 
         type FileSystemInstance = {};

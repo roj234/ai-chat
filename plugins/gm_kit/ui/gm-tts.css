@@ -1,0 +1,33 @@
+
+gm-tts {
+	display: inline;
+
+	> .-txt {
+		padding-bottom: 2px;
+		background: linear-gradient(var(--accent), var(--accent)) no-repeat left bottom;
+		background-size: calc(var(--p, 0) * 100%) 2px;
+
+		&:hover {
+			background-color: var(--chip-hover);
+		}
+	}
+
+	> .-say {
+		margin-left: 2px;
+		display: inline-block;
+		padding: 0;
+		border-radius: 50%;
+		color: var(--muted);
+
+		&:hover,
+		&.spinner,
+		&.ri-stop-fill {
+			color: var(--text);
+			background: var(--chip-hover);
+		}
+
+		&.ri-error-warning-fill {
+			color: var(--error);
+		}
+	}
+}

@@ -334,8 +334,8 @@ GLOBAL_SETTINGS.push({
 			const name = item.name;
 			const {avatar, description} = item.meta;
 			return <div className="-item">
-				<div className="-avatar">{avatar ? <BlobImage src={avatar}/> : name[0]}</div>
-				<div style="flex:1;overflow:hidden;cursor:pointer" onClick={() => createAssistant(name)} title="使用此助手">
+				<div className="-avatar" onClick={() => createAssistant(name)} title="使用此助手">{avatar ? <BlobImage src={avatar}/> : name[0]}</div>
+				<div style="flex:1;overflow:hidden">
 					<div className="-name">{name}</div>
 					<div className="-desc ellipsis">{description}</div>
 				</div>

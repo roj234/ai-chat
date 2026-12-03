@@ -1,0 +1,14 @@
+pre[lang="image_"] {
+	background: transparent;
+	border: none;
+
+	.row {
+		justify-content: center;
+	}
+
+	& img {
+		border-radius: 8px;
+		max-height: min(500px, 50vh);
+		cursor: zoom-in;
+	}
+}

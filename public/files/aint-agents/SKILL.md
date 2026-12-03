@@ -1,6 +1,6 @@
 ---
 name: 'agents-guide'
-description: "How to write sub-agent definitions and plan multi-agent workflows."
+description: "Write sub-agent definitions and design multi-agent workflows."
 ---
 
 # 子智能体编写指南
@@ -78,7 +78,7 @@ kind: basic
 `basic` 之外的类别由插件注册，类别无效会导致创建失败。
 可能存在的类别：
 
-- `character`（BasicRoleplay 插件）：同时必填 `character: <角色卡名称>`，指向一张已存在的角色卡。
+- `character`（PersonaStudio 插件）：同时必填 `character: <角色卡名称>`，指向一张已存在的角色卡。
 
 ## 文件系统（mounts）
 

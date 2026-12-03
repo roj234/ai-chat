@@ -2,7 +2,7 @@ import {fileAccess} from "./Mounts.js";
 import {getToolParameters, prefixTitle} from "/src/toolset.js";
 import {trackProcess} from "./RemoteFSEvent.js";
 import {lightSync, loadLanguage} from "/src/markdown/highlight.js";
-import {Wait} from "../rp_kit/Wait.js";
+import {Wait} from "../gm_kit/Wait.js";
 import {prettyError} from "/src/utils/utils.js";
 
 /** @type {AiChat.FunctionTool} */

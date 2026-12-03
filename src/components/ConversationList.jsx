@@ -14,7 +14,7 @@ import {
 } from "../states.js";
 import {openMenu, openModal, showToast} from "./Layer.js";
 import {duplicateConversation, exportConversation} from "../data-exchange.js";
-import "/plugins/rp_basic/TagList.css";
+import "/plugins/persona_studio/TagList.css";
 import {deleteWithDrawback, prettyError} from "../utils/utils.js";
 
 const GROUP_LABELS = ["置顶", "今天", "昨天", "7天内", "30天内"];

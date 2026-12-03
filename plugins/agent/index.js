@@ -1,4 +1,4 @@
-import {COMMAND_REGISTRY} from "../../src/commands.js";
+import {COMMAND_REGISTRY} from "/src/commands.js";
 import {VHandle} from "./VirtualFileSystem.js";
 import {createWebFileSystem} from "./WebFSDriver.js";
 import {unconscious} from "unconscious";
@@ -42,7 +42,8 @@ EVENT_BUS.on('resolveUrl', async (path, _, fs) => {
 	}
 
 	const url = new URL(path, 'http://0');
-	const realpath = decodeURIComponent(url.pathname.slice(1));
+	const hostname = url.hostname;
+	const realpath = decodeURIComponent(hostname+url.pathname.slice(hostname?0:1));
 	const fsType = fs[FS_SOURCE].fs_type;
 	return (fsType !== 'local' && fsType !== 'opfs' && resolveVirtualUrl(fs, realpath)) || callFileSystemFunc(fs, 'readRaw', { path: realpath });
 });

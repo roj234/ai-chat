@@ -460,7 +460,7 @@ export async function registerFsRoutes(router, allowExec, dataPath) {
 					await fd.truncate(totalSize).catch(() => {});
 				}
 
-				const isOverwrite = start + length === totalSize;
+				const isOverwrite = start + length === totalSize || !isAppend;
 
 				const out = fd.createWriteStream(isAppend ? {
 					start: start ?? stat.size,

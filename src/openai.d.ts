@@ -281,5 +281,61 @@ declare global {
             bytes?: number[];
         }
         //endregion
+
+        type SONoulOutput = {
+            noul: number,
+            type: "noul"
+        }
+        type SOChoiceOutput = {
+            choice: string,
+            confidence: number,
+            probabilities: Record<string, number>,
+            type: "choice"
+        }
+        type SOScoreOutput = {
+            confidence: number,
+            legend: Record<number, string>,
+            probabilities: Record<number, number>,
+            score: number,
+            type: "score"
+        }
+
+        type SONoulInput = {
+            criteria: {
+                false: string,
+                true: string
+            },
+            instructions: string,
+            type: "noul"
+        }
+        type SOChoiceInput = {
+            criteria: Record<string, string>,
+            instructions: string,
+            type: "choice"
+        }
+        type SOScoreInput = {
+            criteria: string[],
+            instructions: string,
+            type: "score"
+        }
+
+        // https://openrouter.ai/api/v1/systemone
+        type SystemOneRequest = {
+            model: string,
+            questions: Record<string, SONoulInput | SOChoiceInput | SOScoreInput>,
+            state: Record<string, string> | string
+        }
+
+        type SystemOneResponse = {
+            answers: Record<string, SONoulOutput | SOChoiceOutput | SOScoreOutput>,
+            id: string,
+            model: string,
+            provider: string,
+            usage: {
+                cost: number,
+                input_tokens: number,
+                output_tokens: number
+            }
+        };
     }
 }

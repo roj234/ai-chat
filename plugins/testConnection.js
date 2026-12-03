@@ -2,7 +2,7 @@ import {prettyError} from "/src/utils/utils.js";
 import {config} from "/src/states.js";
 import {provider_presets} from "/media/provider_presets.js";
 import {DI_settings, onLoad} from "/src/hooks.js";
-import {showToast, openModal} from "/src/components/Layer.js";
+import {openModal, showToast} from "/src/components/Layer.js";
 import {jsonEval, jsonGet} from "unconscious/common/json-schema-utils.js";
 import {applyDelta, sseFetch} from "/common/fetch-utils.js";
 import {highlightJsonLike} from "/src/markdown/highlight.js";
@@ -11,6 +11,7 @@ import {renderMarkdownToElement} from "/src/markdown/markdown.js";
 import {$unwatch, $watch, unconscious} from "unconscious";
 import {models, updateModels} from "/src/presets.js";
 import {resolveDBRelativeURL} from "/src/database.js";
+import {DocumentLink} from "./DocumentLink.js";
 
 const EMPTY_WAV = `UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=`;
 const EMPTY_BMP = `Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAAATCwAAEwsAAAAAAAAAAAAA/wAAAA==`;
@@ -29,6 +30,8 @@ onLoad((app) => {
 });
 
 let streamFlag;
+let tokenUsage;
+let maxTokensId = 'max_tokens';
 
 /**
  *
@@ -40,7 +43,7 @@ let streamFlag;
 const test = async (body, flag, err1) => {
 	body.model = config.model;
 	if (streamFlag) body.stream = true;
-	if (!body.max_completion_tokens) body.max_completion_tokens = 16;
+	body[maxTokensId] ??= 16;
 
 	if (flag !== 2 && flag !== 4) {
 		const [reasoningTogglePath, reasoningEnabledValue = 'true', reasoningDisabledValue = 'false'] = (config.reasoningTogglePath||"reasoning/enabled").split(",");
@@ -62,6 +65,14 @@ const test = async (body, flag, err1) => {
 			const {choices, ...rest} = chunk;
 			completion.choices = applyDelta(completion.choices, choices);
 			Object.assign(completion, rest);
+		}
+
+		const usage = chunk.usage;
+		if (usage) {
+			const cached = usage.prompt_tokens_details?.cached_tokens || 0;
+			tokenUsage.in += usage.prompt_tokens - cached;
+			tokenUsage.out += usage.completion_tokens;
+			tokenUsage.cached += cached;
 		}
 	}).then(() => {
 		let msg = completion?.choices?.[0];
@@ -111,20 +122,83 @@ const reason_budget_keys = [
 		{ reasoning: { max_tokens: 1 },},
 		"reasoning.max_tokens,i"
 	],
+	[
+		{ reasoning_effort: 'max',},
+		""
+	],
 ];
 
+const max_token_keys = [
+	[
+		{ max_tokens: 16 },
+		""
+	],
+	[
+		{ max_completion_tokens: 16, },
+		"/max_completion_tokens"
+	],
+];
 const prefill_keys = [
 	"", "prefix", "partial"
 ];
 
 async function checkModelCapability() {
+	maxTokensId = 'max_tokens';
+
 	const hello = () => {return{
 		messages: [{role: "user", content: "Hi"}]
 	}};
 	const isThinking = (json) => Object.keys(json).filter(key => json[key]).toString().includes("reason") || json.content.startsWith("<think>");
 
+	const prevIn = tokenUsage.in;
+	let manualUsage = false;
+
+	let prevStream = streamFlag;
+	streamFlag = true;
+
 	let json = await test(hello(), 2);
+
+	if (prevIn === tokenUsage.in) {
+		config.additionalBody.stream_options = {
+			include_usage: true
+		}
+
+		await test(hello(), 2);
+
+		if (prevIn === tokenUsage.in) {
+			delete config.additionalBody.stream_options;
+		} else {
+			manualUsage = true;
+		}
+	}
+
+	streamFlag = prevStream;
+
 	let reasoning = '支持';
+
+	const x = 352;
+	const y = 768;
+	const compute = `Compute ${x} * ${y} = ?`;
+
+	found2: {
+		for (const [v, k] of max_token_keys) {
+			const body = {
+				messages: [{role: "user", content: compute}],
+				...v
+			};
+
+			config.maxTokensPath = k;
+
+			try {
+				if (await test(body, '/', (fn) => fn.finish_reason === 'length')) {
+					maxTokensId = k || 'max_tokens';
+					break found2;
+				}
+			} catch {}
+		}
+
+		config.maxTokensPath = '未知';
+	}
 
 	foundAny:
 	if (isThinking(json)) {
@@ -156,17 +230,19 @@ async function checkModelCapability() {
 		config.reasoningEffortPath = '';
 		for (const [v, k] of reason_budget_keys) {
 			const body = {
-				messages: [{role: "user", content: "Compute 375*293"}]
+				messages: [{role: "user", content: compute}],
+				...v
 			}
-			Object.assign(body, v);
+
 			try {
 				json = await test(body, 3);
 			} catch {
 				continue;
 			}
+
 			if (json) {
 				config.reasoningEffortPath = k;
-				reasoningBudget = '支持';
+				reasoningBudget = k;
 				break;
 			}
 		}
@@ -180,7 +256,7 @@ async function checkModelCapability() {
 					{ role: 'user', content: 'Hi' },
 					{ role: 'assistant', content: CHECK, [k]: true },
 				],
-				max_completion_tokens: 32
+				[maxTokensId]: 32
 			}
 			try {
 				let content = await test(body);
@@ -198,6 +274,10 @@ async function checkModelCapability() {
 		type: "object",
 		properties: {}
 	} } };
+	const get_weather_tool = { type: 'function', function: { name: 'get_local_weather', parameters: {
+		type: "object",
+		properties: {}
+	} } };
 	const results = await Promise.all([
 		// tool call
 		test({
@@ -209,8 +289,30 @@ async function checkModelCapability() {
 			}],
 			tools: [get_time_tool],
 			//tool_choice: get_time_tool,
-			max_completion_tokens: 50,
+			[maxTokensId]: 50,
 		}, 'message/tool_calls/0/function/name', (fn) => fn === 'get_time'),
+		test({
+			messages: [{
+				role: 'user',
+				content: [
+					{ type: "text", text: "What time is now?" },
+				],
+			}],
+			tools: [get_time_tool],
+			tool_choice: 'none',
+			[maxTokensId]: 50,
+		}, 'message/tool_calls/0/function/name', (fn) => fn !== 'get_time'),
+		test({
+			messages: [{
+				role: 'user',
+				content: [
+					{ type: "text", text: "What time is now?" },
+				],
+			}],
+			tools: [get_time_tool, get_weather_tool],
+			tool_choice: get_weather_tool,
+			[maxTokensId]: 50,
+		}, 'message/tool_calls/0/function/name', (fn) => fn === 'get_weather'),
 		// audio
 		test({
 			messages: [{
@@ -257,7 +359,7 @@ async function checkModelCapability() {
 			model: config.model,
 			messages: [{ role: 'user', content: 'What is your name? Use ```json\n{ "name": ... }\n```.' }],
 			response_format: { type: 'json_object', },
-			max_completion_tokens: 50,
+			[maxTokensId]: 50,
 		}),
 		// json schema
 		test({
@@ -276,7 +378,7 @@ async function checkModelCapability() {
 					},
 				},
 			},
-			max_completion_tokens: 50,
+			[maxTokensId]: 50,
 		}),
 		test({
 			model: config.model,
@@ -303,7 +405,7 @@ async function checkModelCapability() {
 					},
 				},
 			},
-			max_completion_tokens: 50,
+			[maxTokensId]: 50,
 		}),
 	]);
 
@@ -315,32 +417,43 @@ async function checkModelCapability() {
 		}
 	}
 
-	const title = "工具,音频,图像,视频,预填充,logprobs,JSON对象,JSON Schema (严格),JSON Schema (完全),思考开关,思考预算".split(',');
+	const title = "工具,工具选择(禁止),工具选择(指定),音频,图像,视频,预填充,logprobs,JSON对象,JSON Schema (严格),JSON Schema (完全),思考开关,思考预算,输出预算,需要声明usage".split(',');
 	const modalities = [];
 	if (results[0]) modalities.push("tool");
-	if (results[1]) modalities.push("audio");
-	if (results[2]) modalities.push("image");
-	if (results[3]) modalities.push("video");
+
+	config.toolChoiceSupport = 0;
+	if (results[1]) config.toolChoiceSupport = 1;
+	if (results[2]) config.toolChoiceSupport = 2;
+
+	if (results[3]) modalities.push("audio");
+	if (results[4]) modalities.push("image");
+	if (results[5]) modalities.push("video");
 	config.modalities = modalities;
 
 	config.jsonSupport = 0;
-	if ((results[6] = isJson(results[6], 'name'))) config.jsonSupport = 1;
-	if ((results[7] = isJson(results[7], 'my_name_is'))) config.jsonSupport = 2;
-	if ((results[8] = isJson(results[8], 'next_field'))) config.jsonSupport = 3;
+	if ((results[8] = isJson(results[8], 'name'))) config.jsonSupport = 1;
+	if ((results[9] = isJson(results[9], 'my_name_is'))) config.jsonSupport = 2;
+	if ((results[10] = isJson(results[10], 'next_field'))) config.jsonSupport = 3;
 
 	DI_settings.sync();
 
 	results.push(reasoning);
 	results.push(reasoningBudget);
+	results.push(maxTokensId);
+	results.push(manualUsage ? "是" : "否");
 
-	console.log(results);
-	return results.map((item, i) => title[i]+": "+(i>=9?item:(item?"支持":"不支持"))).join('\n');
+	return results.map((item, i) => title[i]+": "+(i>=11?item:(item?"支持":"不支持"))).join('\n');
 }
 
 const testModel = () => new Promise((resolve, reject) => {
 	streamFlag = false;
 	const isLegacyCompletionMode = config.mode !== "chat";
 	const check = () => {
+		tokenUsage = {
+			in: 0,
+			out: 0,
+			cached: 0
+		}
 		test(isLegacyCompletionMode ? {
 			prompt: "Hi",
 		} : {
@@ -352,16 +465,22 @@ const testModel = () => new Promise((resolve, reject) => {
 
 			openModal({
 				title: "连接成功",
-				message: <>响应：
-					{renderMarkdownToElement(<div className={"md"} />, content || "")}
+				message: <>
+					<div>模型响应：</div>
+					{content && renderMarkdownToElement(<div className={"md"} />, content)}
 					<div dangerouslySetInnerHTML={highlightJsonLike(rest)} />
-					{`点击确认测试模型能力并自动配置软件
-潜在花费：输入 300-3000 token (根据模型能力), 输出 ~300 token`}</>,
+					<div style="margin-top: 8px; opacity: 0.85;">
+						点击【开始探测】将自动检测模型支持的各项能力并保存配置。<br/>
+						预计消耗：输入 ~1200 tokens，输出 ~500 tokens<br/>
+						文档：<DocumentLink href="documents/usage.md">为什么我选择自动检测？</DocumentLink>
+					</div>
+				</>,
+				confirmMessage: "开始探测",
 				onConfirm() {
 					checkModelCapability().then((res) => {
 						openModal({
-							title: "能力探测完成",
-							message: "数据已经保存\n" + res,
+							title: "模型能力探测完成",
+							message: `配置已自动保存：\n\n${res}\n\n本次消耗：输入 ${tokenUsage.in} / 输出 ${tokenUsage.out} / 缓存 ${tokenUsage.cached} tokens`,
 							onConfirm: null,
 							onCancel: resolve
 						})
@@ -371,13 +490,13 @@ const testModel = () => new Promise((resolve, reject) => {
 			})
 		}).catch(err => {
 			console.error(err);
-			let title = "测试失败";
+			let title = "连接失败";
 			let disableRetry = streamFlag;
 			const httpStatus = err.status;
 			if (typeof httpStatus === 'number') {
 				err = err.message;
 				if (httpStatus === 402) {
-					title = "没钱啦！";
+					title = "账户余额不足 (402)";
 					disableRetry = true;
 				} else {
 					title += ` (${httpStatus})`;
@@ -388,7 +507,7 @@ const testModel = () => new Promise((resolve, reject) => {
 			openModal({
 				title: title,
 				message: <div dangerouslySetInnerHTML={highlightJsonLike(errstr)}/>,
-				confirmMessage: disableRetry ? undefined : "以兼容模式重试",
+				confirmMessage: disableRetry ? undefined : "以流式兼容模式重试",
 				onConfirm: disableRetry ? undefined : () => {
 					streamFlag = true;
 					check();
@@ -408,10 +527,10 @@ const testProvider = () => new Promise((resolve, reject) => {
 		const error = models.error;
 		if (error) {
 			reject(error);
-			showToast("未能拉取模型\n"+prettyError(error), "error");
+			showToast("获取模型列表失败\n" + prettyError(error), "error");
 		} else {
 			resolve();
-			showToast("成功拉取 "+models.length+" 个模型", "ok");
+			showToast(`成功获取 ${models.length} 个模型`, "ok");
 		}
 	};
 	$watch(models, cb, false);

@@ -19,10 +19,9 @@
 
 状态：已完成 MVP：
 - 给AI使用的[参考手册](./ReactiveJSON.md)，辅助编写Schema和前端
-- 【RPG管线Lite】插件，可以自行在 GUI 内启用，代码位于 plugins/rpg/example/StoryTurn.js
+- 【RPG管线Lite】插件，可以自行在 GUI 内启用，代码位于 plugins/gm_kit/schema/StoryTurn.js
    - 使用 `/turn "一句话"` 进行测试
    - 几乎没有系统提示词（除了自动生成的 ~100 tok 的 TS interface）
-   - 另有翻译插件 plugins/rpg/example/Translator.js 注册的是 `/translate "内容"`
 
 #### 目前的缺陷
 - 基于`response_format`的严格模式，换句话说，只有正规API支持，RP玩家使用正规API的……好吧，我不是在骂你，但是真的不多
