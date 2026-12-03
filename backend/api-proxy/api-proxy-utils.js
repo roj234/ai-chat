@@ -4,6 +4,7 @@ import {blobDB} from "../routes/blob-storage.js";
 import path from "node:path";
 import {openAsBlob} from "node:fs";
 import {deepEntries} from "unconscious/common/json-schema-utils.js";
+import {HttpError} from "../app.js";
 
 export const apiProxyLog = (str, ...args) => console.log(`[ApiProxy] `+str, ...args);
 
@@ -32,7 +33,7 @@ export async function processMessageRefs(messages, blobDir) {
 
 	const endCacheBlock = () => {
 		if (blockHash) {
-			if (blockIndex === i) throw new Error("Empty cache_block");
+			if (blockIndex === i) throw new HttpError(400, "Empty cache_block");
 			messageCache.set(blockHash, messages.slice(blockIndex, i), SSE_REF_TTL);
 			created.add(blockHash);
 			blockHash = null;
@@ -55,7 +56,7 @@ export async function processMessageRefs(messages, blobDir) {
 			endCacheBlock();
 
 			blockHash = m.id;
-			if (!blockHash) throw new Error("Invalid hash in cache_block");
+			if (!blockHash) throw new HttpError(400, "Invalid hash in cache_block");
 			blockIndex = i+1;
 		} else {
 			output.push(m);
@@ -73,7 +74,7 @@ export async function processMessageRefs(messages, blobDir) {
 			const hashBuf = Buffer.from(hash, 'base64url');
 			const row = blobDB.prepare('SELECT type FROM blobs WHERE hash = ?').get(hashBuf);
 
-			const err = () => {throw new Error("附件 "+(val.name || hash)+" 丢失或损坏");};
+			const err = () => {throw new HttpError(400, "附件 "+(val.name || hash)+" 丢失或损坏");};
 			if (!row) err();
 
 			const filePath = path.join(blobDir, hash.slice(0, 2).toLowerCase(), hash);

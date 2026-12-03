@@ -25,6 +25,7 @@ import {resolvePreset} from "../presets.js";
 import {cannotInsertAfter, injectMessages} from "../inject-message.js";
 import {PendingMessageList} from "./PendingMessageList.jsx";
 import {DI, DID_INPUT_BOX_POSITION} from "../hooks.js";
+import {USER_PROMPT_ROLE} from "/plugins/pluginApi.js";
 
 export const TEXT_MIMES = "text/plain";
 export const AUDIO_MIMES = "audio/wav,audio/mp3,audio/flac,audio/ogg";
@@ -92,7 +93,7 @@ async function parseUserInput(text, attachments) {
 				try {
 					const blob = await getBlob({hash});
 					flushText();
-					blobToAttachment(blob, 0 === selectedConversation.id, parts);
+					blobToAttachment(blob, parts, true);
 					continue;
 				} catch {
 				}
@@ -255,13 +256,16 @@ export const createUserInputComposer = (scroller) => {
 
 		if (sendButton.firstElementChild.disabled) return;
 
+		await ensureConversation();
+
+		const toAdd = [];
 		const text = inputText.trim();
 		if (text) {
 			const m = messages.at(-1);
 			if (cannotInsertAfter(m)) {
 				const options = [];
 
-				if (!m.error && await resolvePreset(conv).canPrefill)
+				if (!m.error && (await resolvePreset(conv)).canPrefill)
 					options.push("清空输入框并点击右下角【继续】");
 				options.push("点击上条消息的【重新生成】按钮");
 				options.push("在上上条消息处【分支】");
@@ -272,9 +276,18 @@ export const createUserInputComposer = (scroller) => {
 				});
 				return;
 			}
+
+			if (EVENT_BUS.has('getSkill')) {
+				for (const match of text.matchAll(/(?<=^|\s)\$(\S+)(?:\s|$)/g)) {
+					const skillData = await EVENT_BUS.post(['getSkill', match[1]], conv);
+					const data = skillData[0];
+					if (data) toAdd.push({ role: USER_PROMPT_ROLE, label: '技能 '+match[1], prompt: data, time: Date.now() });
+				}
+			}
 		}
 
 		const content = await parseUserInput(text, attachments);
+		if (content) toAdd.push({role: 'user', content, time: Date.now()});
 
 		inputText.value = '';
 		userInput.style.height = '';
@@ -284,7 +297,11 @@ export const createUserInputComposer = (scroller) => {
 		const aborter = unconscious(abortCompletion);
 		if (aborter) {
 			if (content) {
-				injectMessages(conv, {role: 'user', content, time: Date.now(), defer: !forceInject});
+				for (let i = 0; i < toAdd.length; i++) {
+					const msg = toAdd[i];
+					msg.defer = !forceInject;
+					injectMessages(conv, msg);
+				}
 				$update(pendingMessages);
 				return;
 			}
@@ -298,16 +315,24 @@ export const createUserInputComposer = (scroller) => {
 
 		await EVENT_BUS.post(['beforeSend'], conv);
 
-		if (content) {
-			messages.push({role: 'user', content, time: Date.now()});
+		if (toAdd.length) {
+			messages.push(...toAdd);
 			scrollMessagesToBottom(true);
+
+			if (config.reviewMessage) return;
 		}
 
-		await ensureConversation();
-
-		if (config.reviewMessage && content) return;
 		submitUserChatMessage(true);
 	}
+
+	EVENT_BUS.on(['mdURI', 'aint-send'], (uri, _, a) => {
+		a.onclick = ev => {
+			inputText.value += uri.slice(12);
+			userInput.focus();
+		};
+		a.style.cursor = 'pointer';
+		return true;
+	});
 
 	const io = new IntersectionObserver(([entry]) => {
 		backToBottomBtn.style.display = !entry.isIntersecting ? "" : "none";

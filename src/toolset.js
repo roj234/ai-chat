@@ -605,6 +605,17 @@ export const TC_SCHEMA_ERROR = 4, TC_NEED_INTERACTION = 1, TC_ERROR = 2;
 
 export const BY_PTC = debugSymbol("PTC");
 
+export const createToolNameLookup = conv => {
+	let nsLookup = conv[NSLOOKUP];
+	if (!nsLookup) {
+		conv[NSLOOKUP] = nsLookup = new Map;
+		for (let name of conv.tools) {
+			nsLookup.set(toolInfo[name].function.name, name);
+		}
+	}
+	return nsLookup;
+};
+
 /**
  *
  * @param {AiChat.AssistantMessage} response
@@ -634,13 +645,7 @@ export const runTools = async (response,  conv, forceRerun, allowUnsafe, customR
 				await getAvailableTools(conv);
 
 				// 命名空间速查
-				let nsLookup = conv[NSLOOKUP];
-				if (!nsLookup) {
-					conv[NSLOOKUP] = nsLookup = new Map;
-					for (let name of conv.tools) {
-						nsLookup.set(toolInfo[name].function.name, name);
-					}
-				}
+				let nsLookup = createToolNameLookup(conv);
 
 				name = nsLookup.get(name);
 				if (null == name) {
@@ -858,7 +863,7 @@ export const redoToolCalls = (conv, messages, first, includeTrue) => {
 				const impl = toolScriptRegistry[name];
 				const toolResponse = tool_responses[i];
 				const reentrant = impl?.reentrant;
-				if (reentrant && (includeTrue || reentrant === 'stateless')) {
+				if (reentrant && includeTrue) {
 					try {
 						impl.script(JSON.parse(args), toolResponse, conv, toolResponse ? getToolName(toolResponse, tc) : name);
 					} catch (e) {

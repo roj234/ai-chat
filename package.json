@@ -1,7 +1,7 @@
 {
 	"name": "ai-chat",
 	"private": true,
-	"version": "4.14.0",
+	"version": "5.0.0",
 	"type": "module",
 	"scripts": {
 		"dev": "ie dev",
@@ -10,6 +10,7 @@
 		"build:app": "ie build --config vite.app.config.js",
 		"build": "ie build && node build_server.js",
 		"preview": "ie preview",
+		"test": "node --import ./test/node/register.mjs --test test/*.node.test.js",
 		"postinstall": "node ./misc/prune-hljs.mjs"
 	},
 	"devDependencies": {
@@ -28,8 +29,6 @@
 		"@roj234/expresso": "^2.0.0",
 
 		"katex": "^0.19.0",
-		"frappe-charts": "^1.6.2",
-		"chart.js": "^4.5.1",
 		"driver.js": "^1.4.0",
 		"fonteditor-core": "^2.6.3",
 		"highlight.js": "^11.11.1",

@@ -20,13 +20,7 @@ import {
 	SYNC_SEND_TO_OWNER,
 	SYNC_UNLOCKED
 } from "./sync.js";
-import {
-	ALLOW_USER_NAMES,
-	ENABLE_CHATROOM,
-	INTERACTIVE_LOGIN,
-	RESPONSE_USE_MSGPACK_SCHEMA,
-	RESTRICT_USER_CREATION
-} from "./config.js";
+import {ENABLE_CHATROOM, INTERACTIVE_LOGIN, USER_NAMES} from "./config.js";
 import {checkPAT} from "./utils/PAT.js";
 import {loadUserData} from "./utils/UserManager.js";
 import {decodeMsg, encodeMsg} from "@roj234/msgpack";
@@ -46,8 +40,8 @@ export const createSyncValidateMiddleware = (DATA_PATH) => /**
 	const myUrl = new URL(req.url, baseUrl);
 
 	const userId = myUrl.searchParams.get('u');
-	if (RESTRICT_USER_CREATION ? !ALLOW_USER_NAMES.test(userId) : /[\s\\/:*?<>|.]/.test(userId)) {
-		cb(false, 403, "userId is not allowed");
+	if (!USER_NAMES.test(userId)) {
+		cb(false, 403, "No such user");
 		return true;
 	}
 
@@ -60,6 +54,7 @@ export const createSyncValidateMiddleware = (DATA_PATH) => /**
 		return;
 	}
 
+	req._msgpack = !!myUrl.searchParams.get('m');
 	req._userId = userId;
 	cb(true);
 }
@@ -78,8 +73,6 @@ export const createSyncValidateMiddleware = (DATA_PATH) => /**
  * @return {AiChatBackend.SyncManager}
  */
 export function createSyncManager(wss) {
-	const encode = RESPONSE_USE_MSGPACK_SCHEMA ? (data) => encodeMsg(data, msgpack_schema) : JSON.stringify;
-
 	/**
 	 * @type {Map<string, [Set<Client>, number[], number]>}
 	 */
@@ -98,12 +91,16 @@ export function createSyncManager(wss) {
 		else [clients, counters] = perUserState;
 		const clientId = ++perUserState[2];
 
+		// noinspection JSBitwiseOperatorUsage
+		const encode = req._msgpack ? (data) => encodeMsg(data, msgpack_schema) : JSON.stringify;
+
 		/** @type {Map<number, boolean>} */
 		const myLocked = new Map;
 		const self = {
 			locked: myLocked,
 			ws,
-			id: clientId
+			id: clientId,
+			msgpack: req._msgpack
 		};
 
 		const allClientIds = [...clients].map(x => x.id);
@@ -446,10 +443,16 @@ export function createSyncManager(wss) {
 
 			if (func[0] === 'k') counters[0]++;
 
-			const encodedBody = encode([code, body]);
+			let msgpackBody, jsonBody;
 			for (const client of clients) {
 				if (shouldSend(client)) {
-					client.ws.send(encodedBody);
+					let body1;
+					if (client.msgpack) {
+						body1 = msgpackBody ??= encodeMsg([code, body], msgpack_schema);
+					} else {
+						body1 = jsonBody ??= JSON.stringify([code, body]);
+					}
+					client.ws.send(body1);
 				}
 			}
 		}

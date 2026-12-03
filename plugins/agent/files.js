@@ -1,6 +1,6 @@
 import {getToolParameters, prefixTitle, registerToolset, toolset} from "/src/toolset.js";
 import {messages, selectedConversation, updateMessageUI} from "/src/states.js";
-import {$state, $update, debugSymbol, unconscious} from "unconscious";
+import {$update, debugSymbol, unconscious} from "unconscious";
 import {callFileSystemFunc, createFileSystem, fileAccess, FS_INSTANCE, smartCopyMove,} from "./Mounts.js";
 import {RunJS, SearchModules} from "./run_js.js";
 import {errorBlock} from "/src/utils/utils.js";
@@ -11,7 +11,6 @@ import {DiffHeader, HighlightBox, makeDiff, TextDiff} from "/src/components/Text
 import {markMessageDirty} from "/src/database.js";
 import {normalizePath} from "@roj234/shared/path";
 import {getChangeableFiles} from "./overwrite-monitor.js";
-import {showToast} from "/src/components/Layer.js";
 import {shellPrompt, shellTools} from "./RemoteFSShell.js";
 import {vcsAvailableKey, vcsEnabledKey} from "./VCS.js";
 import {resolvePreset} from "/src/presets.js";
@@ -301,7 +300,7 @@ const patchDiffHandler = (par) => {
 /** @type {AiChat.FunctionTool} */
 const Patch = {
 	name: "Patch",
-	description: "Apply unified diff hunks atomically to a file. (`@@` numbers are ignored).",
+	description: "Apply multiple unified diff hunks atomically to a file. (`@@` numbers are ignored).",
 	title: diffTitleRenderer("修改", patchDiffHandler),
 	renderInput: diffContentRenderer(patchDiffHandler),
 	script(par, ctx, conv) {
@@ -498,89 +497,11 @@ b.txt
 /**
  * @type {AiChat.FunctionTool}
  */
-const Mount = {
-	name: "Mount",
-	requireUI: true,
-	description: "Mount a new VFS, new workspace, new project, and even a new computer.\nUI command: `/mount`",
-	parameters: {
-		type: "object",
-		properties: {
-			subdir: {
-				type: "string",
-				description: "pathname hint"
-			},
-			label: {
-				type: "string",
-				description: "Short human-readable instruction telling the user which folder to provide.",
-			},
-		},
-		required: ["subdir", "label"],
-	},
-	title: prefixTitle("挂载", 'subdir'),
-
-	async script({subdir, label}, resp, conv) {
-		if (/[~/]/.test(subdir)) throw 'path contains invalid character';
-
-		const opt = {fs_label: label};
-		await createFileSystem(opt);
-
-		const fsBase = opt.fs_base;
-		if (fsBase && !fsBase.includes("/")) subdir = fsBase;
-
-		resp.subdir = subdir;
-		(conv.mnt || (conv.mnt = {}))[subdir] = opt;
-		return "New VFS mounted on ~/" + (subdir);
-	},
-	undo(resp, conv, tc) {
-		const mnt = conv.mnt;
-		if (mnt) delete mnt[resp.subdir || getToolParameters(resp, tc).subdir];
-	},
-
-	renderer(context, frozen, tc) {
-		const data = getToolParameters(context, tc);
-		const subdir = $state(context.subdir || data.subdir);
-		const conv = unconscious(selectedConversation);
-		const isRevoked = $state(!conv.mnt?.[subdir]);
-
-		return (
-			<div className={`skills`} class:revoked={isRevoked}>
-				<div className="tool-label-group">
-					<span>⚡ 挂载:</span>
-					<input className="tool-tag" value={subdir} disabled={frozen}/>
-				</div>
-
-				<span style={{flex: 1}}></span>
-
-				{() => unconscious(isRevoked) ? (
-					<div className="revoked-status tool-label-group">
-						<svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2"
-								  d="M6 18L18 6M6 6l12 12"/>
-						</svg>
-						已撤销
-					</div>
-				) : (
-					<button className="revoke-btn" onClick={() => {
-						isRevoked.value = true;
-						this.undo(context, selectedConversation);
-						$update(messages);
-					}}>
-						撤销
-					</button>
-				)}
-			</div>
-		);
-	},
-};
-
-/**
- * @type {AiChat.FunctionTool}
- */
 const Mounts = {
 	name: "Mounts",
-	description: "List all mounted VFSs" +
-		"Return: `\"<mount-point>\" (type=<type>, remote_path=<base>, label=<label>)`.\n" +
-		"Non-root mount points are accessed via `~/<mount-point>/`.\nUI command `/vfs`.",
+	description: `List all mounted VFSs
+Return: \`"<mount-point>" (type=, remote_path=, label=, ...attributes)\`.
+Mount new VFS (new workspace, or even another computer) via user gesture: \`[Mount ~/laptop](aint-cmd://mount laptop)\`.`,
 	title: () => "列出文件系统",
 
 	async script(_, resp, conv) {
@@ -611,13 +532,13 @@ const Mounts = {
 	},
 };
 //endregion
-const fileSystemTools = [Glob, Read, Grep, Stat, Edit, Patch, Write, Append, Delete, Mkdir, CopyMove, Mount, Mounts];
+const fileSystemTools = [Glob, Read, Grep, Stat, Edit, Patch, Write, Append, Delete, Mkdir, CopyMove, Mounts];
 const imageReadTools = [InspectImage];
 const filesystemPrompt = `<file-editing>
-- NEVER use absolute paths like \`/tmp\`, **ALWAYS** use relative path.
+- Prefer relative paths (or VFS mount prefixes \`~/...\`).
 - All writing tools like Append and Write, will automatically create parent directories.
-- DO NOT read file to verify edits, tool will return error details if edit failed.
-- If a path is URI encoded, keep it, don't decode.
+- Do not re-read a file solely to verify an edit succeeded; the tool reports errors directly.
+- Treat file paths literally - never URL-decode them.
 - Line-numbered output from any tool follows the format \`lineNumber\x1Fcontent\`
 - Link artifacts with Markdown so the user can view or download it, image hyperlinks can also be used.
 </file-editing>`;
@@ -648,14 +569,14 @@ export const resetWorkspaceFileSystem = conv => {
 
 registerToolset(
 	"Files",
-	"文件操作与命令执行\n开关不影响创建的挂载。使用 [/vfs](cmd://vfs) 管理挂载和只读。",
+	"文件操作与命令执行\n开关不影响创建的挂载。使用 [/vfs](aint-cmd://vfs) 管理挂载和只读。",
 	fileSystemTools,
 	{
 		default: true,
 		async onActivated(conv, options) {
 			let fsType = conv.fs_type;
 			// See ToolManager.js
-			if (null == fsType && !options._auto) {
+			if (null == fsType && !options.firstOpen) {
 				await createFileSystem(conv);
 				fsType = conv.fs_type;
 			}
@@ -717,7 +638,7 @@ registerToolset(
 );
 registerToolset(
 	"Files/RunJS",
-	"始终启用 JavaScript 沙箱\n程序化工具调用(PTC)必须用它。",
+	"始终启用 JavaScript 沙箱\n程序化工具调用(PTC)必须用它。\n[激活 PTC 技能](aint-send://请使用 $ptc 调用工具)",
 	[RunJS],
 	{
 		default: true,
@@ -764,16 +685,6 @@ COMMAND_REGISTRY['fsync'] = [
 	"通知AI文件系统变更",
 ];
 
-COMMAND_REGISTRY["fsreset"] = [
-	(args) => {
-		const conv = unconscious(selectedConversation);
-		if (!conv) return;
-		resetWorkspaceFileSystem(conv);
-		showToast("下一次文件操作将要求重新选择");
-	},
-	"重置文件系统选择"
-];
-
 COMMAND_REGISTRY["mount"] = [
 	async (args) => {
 		const conv = unconscious(selectedConversation);
@@ -784,5 +695,5 @@ COMMAND_REGISTRY["mount"] = [
 		await createFileSystem(opt);
 		(conv.mnt ??= {}) [args[0]] = opt;
 	},
-	"创建新的文件系统挂载点"
+	"创建新的文件系统挂载点 /mount 名称"
 ];

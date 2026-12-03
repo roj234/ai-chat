@@ -79,6 +79,7 @@ export class TemplateFormatter {
 			if (val == null) {
 				val = has ? 'null' : part.default;
 				if (val == null) throw new Error(`缺少变量: ${part.name}`);
+				out += val;
 			} else if (val instanceof TemplateFormatter) {
 				out += val.format(env);
 			} else if (typeof val === 'function') {

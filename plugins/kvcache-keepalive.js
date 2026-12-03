@@ -20,8 +20,6 @@ const WarmupPill = ({conv}) => {
 	const remain = scheduledTime - Date.now();
 	if (remain < 0) return;
 
- 	const maxCount = 5;
-
 	const SIZE = 24;
 	const RADIUS = 8;
 	const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
@@ -57,7 +55,7 @@ const WarmupPill = ({conv}) => {
 					msgs.push(obj);
 				}
 
-				const result = await agentLoop(conv, msgs, { max_completion_tokens: 1, sound: false }, { noTool: true, capture: true, usage: 'keepalive' });
+				await agentLoop(conv, msgs, { max_completion_tokens: 1, sound: false, disableTools: (await resolvePreset(conv)).toolChoiceSupport > 0 }, { noTool: true, capture: true, usage: 'keepalive' });
 
 				if (obj) {
 					const i = msgs.lastIndexOf(obj);
@@ -80,6 +78,9 @@ const WarmupPill = ({conv}) => {
 			{duration: 340, easing: 'cubic-bezier(.2,1.4,.4,1)'}
 		);
 	};
+
+	const maxCount = $state(5);
+	resolvePreset(conv).then(opt => maxCount.value = opt.kvCacheKeepalive_cnt);
 
 	callback();
 
@@ -175,7 +176,8 @@ onLoad(() => {
 
 	const onLoopExit = async(conv) => {
 		const opt = await resolvePreset(conv);
-		if (!opt.kvCacheKeepalive) return;
+		const kvCacheKeepalive = opt.kvCacheKeepalive;
+		if (!kvCacheKeepalive) return;
 
 		const count = opt.kvCacheKeepalive_cnt;
 		if (conv[WARMUP_COUNT] >= count) {
@@ -189,7 +191,7 @@ onLoad(() => {
 		// 网络延迟
 		const networkDelay = Math.max(0, last.time - conv[LOOP_START]);
 
-		const respTime = opt === 1 ? conv[LOOP_START] : Date.now();
+		const respTime = kvCacheKeepalive === 1 ? conv[LOOP_START] : Date.now();
 		conv[WARMUP_DEADLINE] = respTime + (1000 * opt.kvCacheKeepalive_dur) - networkDelay;
 		$update(WARMUP_STATE);
 	};

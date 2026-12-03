@@ -11,7 +11,7 @@ import {config} from "../states.js";
  * @param {File} file
  * @param {OpenAI.ContentPart[]} attachments
  */
-export function blobToAttachment(file, attachments) {
+export function blobToAttachment(file, attachments, isCompressed) {
 	if (file.size > 52428800) {
 		showToast("文件超过 50MB", "error");
 		return;
@@ -24,7 +24,7 @@ export function blobToAttachment(file, attachments) {
 		}
 
 		const item = {
-			loading: compressImage(file, currentCombinedConfig).then(blob => {
+			loading: isCompressed ? undefined : compressImage(file, currentCombinedConfig).then(blob => {
 				item.image_url.url = blob;
 				delete item.loading;
 				$update(attachments);

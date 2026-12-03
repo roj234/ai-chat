@@ -286,7 +286,7 @@ export const initSync = (address) => new Promise((resolve, reject) => {
 						message = patch(message, diff);
 					} else {
 						if (diff.$ === '=') diff = diff.v;
-						if (typeof diff.role === 'string' && diff.content != null && diff.time != null) {
+						if (typeof diff.role === 'string' && diff.content != null) {
 							// 同步服务没有请求快
 							if (msgs.at(-1)?.[LOCKED]) msgs.pop();
 							msgs.push(diff);
@@ -331,6 +331,8 @@ export const initSync = (address) => new Promise((resolve, reject) => {
 					if (index >= 0) conversations.splice(index, 1);
 					moved = true;
 				}
+
+				EVENT_BUS.post(['convSync', type === SYNC_CONVERSATION ? 'set' : 'del'], conv);
 
 				const isCurrent = convId === selectedConversation.id;
 				if (type === SYNC_CONVERSATION) {

@@ -82,6 +82,8 @@ export function createZipRouter(zip) {
 				readable = readable.pipe(compression === 'deflate' ? createInflateRaw() : createBrotliDecompress());
 			}
 			await pipeline(readable, res);
+		} else {
+			res.end();
 		}
 		return true;
 	};

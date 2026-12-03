@@ -13,13 +13,14 @@ import "./utils/log-hook.js";
 import "./utils/fetch-hook.js";
 
 import {
+	ENABLE_SYNC,
 	FS_SERVICE_PAT,
 	INSTANCE_ID,
 	INTERACTIVE_LOGIN,
 	PAT_SERVER_SALT,
 	reload,
 	SERVER_BASE_ADDR,
-	WEBSOCKET_SYNC_ENABLE
+	USER_NAMES
 } from "./config.js";
 import {debugSecret} from "./utils/debugSecret.js";
 import {PROTOCOL_VERSION} from "./sync.js";
@@ -152,7 +153,12 @@ const router = await createApp(DATA_PATH, "api", workspace);
 let frontendVersion = 'bundled';
 if (zipPath) {
 	router.get("/", (ctx) => {
-		if (SERVER_BASE_ADDR) ctx.res.setHeader('X-AiChat-API', SERVER_BASE_ADDR);
+		if (SERVER_BASE_ADDR) {
+			if (USER_NAMES.toString() === '/^(?:user)$/') {
+				ctx.res.setHeader('X-Aint-Guest', 'user');
+			}
+			ctx.res.setHeader('X-Aint-Server', SERVER_BASE_ADDR);
+		}
 		return router.zipRouter(ctx);
 	})
 
@@ -204,7 +210,7 @@ if (process.env.AINT_AUTORESTART) {
 }
 
 const server = serverType.createServer(serverOptions, (req, res) => router.handle(req, res));
-if (WEBSOCKET_SYNC_ENABLE) {
+if (ENABLE_SYNC) {
 	const wss = new WebSocketServer({
 		server,
 		path: "/api/sync",
@@ -268,12 +274,7 @@ async function closeServer() {
 	console.log('[shutdown] 正在退出...');
 	const result = await Promise.allSettled([
 		...shutdownHooks.map(fn => fn()),
-		closeAllConnections(),
-		new Promise((resolve) => {
-			if (!server.listening) return resolve();
-			server.close(() => resolve());
-			server.closeAllConnections();
-		})
+		closeAllConnections()
 	]);
 	for (const item of result) {
 		const error = item.reason;

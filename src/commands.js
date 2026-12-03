@@ -41,11 +41,11 @@ export const COMMAND_REGISTRY = {
 	]
 };
 
-EVENT_BUS.on(['mdURI', 'cmd'], (uri, _, a) => {
+EVENT_BUS.on(['mdURI', 'aint-cmd'], (uri, _, a) => {
 	const kbd = <kbd></kbd>;
 	a.replaceWith(kbd);
 	a.onclick = ev => {
-		handleCommand($state(uri.slice(5)), a);
+		handleCommand($state(uri.slice(10)), a);
 	};
 	a.style.cursor = 'pointer';
 	kbd.append(a);

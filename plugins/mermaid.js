@@ -24,8 +24,7 @@ export const registerMermaidRenderer = () => {
 		if (!is_finished) return true;
 
 		// for [copy code] button
-		node.dataset.text = code;
-		node.textContent = code;
+		node._value = node.textContent = code;
 
 		renderQueue = renderQueue.then(async () => {
 			if (node.isConnected) {

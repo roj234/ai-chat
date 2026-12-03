@@ -2,6 +2,7 @@ import "./Windows.css";
 
 import {$computed, $foreach, $state, $update, $watchWithCleanup, appendChild, AS_IS} from 'unconscious';
 import {auxSmallScreen, EVENT_BUS} from "../states.js";
+import {openMenu} from "./Layer.js";
 
 /**
  * @typedef {Object} WindowState
@@ -207,7 +208,7 @@ export const openWindow = ({
 	const handleMaximize = () => {
 		if (!state.resizable) return;
 		const maximized = toggleMaximize(state);
-		maxBtn.className = (maximized ? 'ri-fullscreen-exit-line' : 'ri-fullscreen-line')+" ghost";
+		maxBtn.className = (maximized ? 'ri-checkbox-multiple-blank-line' : 'ri-stop-line')+" ghost";
 	};
 
 	const startDrag = (e) => {
@@ -268,6 +269,20 @@ export const openWindow = ({
 		e.preventDefault(); // 防止触发 selection 行为
 	};
 
+	const handleMenu = e => {
+		e.preventDefault();
+		const isMaximized = root.classList.contains(MAXIMIZED);
+		openMenu(e, element, [
+			{ icon: "ri-checkbox-multiple-blank-line", label: "还原", act: handleMaximize, disabled: !isMaximized },
+			{ icon: "ri-drag-move-2-fill", label: "移动", act: startDrag, disabled: isMaximized },
+			{ icon: "ri-arrow-right-down-long-line", label: "大小", act: startResize, disabled: isMaximized },
+			{ icon: "ri-subtract-line", label: "最小化", act: () => minimizeWindow(state) },
+			{ icon: "ri-stop-line", label: "最大化", act: handleMaximize, disabled: isMaximized },
+			{ sep: true },
+			{ icon: "ri-close-line", label: "关闭", act: () => closeWindow(state) },
+		]);
+	};
+
 	const count = windowList.length || 0;
 	const offset = (count % 6) * 28;
 
@@ -300,7 +315,7 @@ export const openWindow = ({
 		top = clamp((ih - (height || 0.5 * ih)) / 2 + offset, 0, ih - 120);
 	}
 
-	const pos = id.lastIndexOf(':');
+	const pos = id.indexOf(':');
 	const className = pos > 0 ? id.slice(0, pos) : id;
 
 	const root = (
@@ -308,12 +323,16 @@ export const openWindow = ({
 			 style={`left:${left}px;top:${top}px;width:${width}px;height:${height?height+'px':'auto'};`}
 			 onPointerDown={() => focusWindow(state)}>
 			<div className="win-header">
-				<span className="icon center">{cloneContent(icon)}</span>
-				<span className="title" onPointerDown.left={startDrag} onDblClick={handleMaximize}>{cloneContent(state.title)}</span>
+				<span className="-left" onContextMenu={handleMenu}>
+					<span className="icon center" onClick={handleMenu}>{cloneContent(icon)}</span>
+					<span className="title" onPointerDown.left={startDrag} onDblClick={handleMaximize}>{cloneContent(state.title)}</span>
+				</span>
 				<span className="controls">
 					<span className="-act">{actions}</span>
-					<button className="ri-subtract-line ghost" title="最小化" onClick={() => minimizeWindow(state)}></button>
-					{resizable && <button ref={maxBtn} className="ri-fullscreen-line ghost" title="最大化" onClick={handleMaximize}></button>}
+					<button className="ri-subtract-line ghost" title="最小化"
+							onClick={() => minimizeWindow(state)}></button>
+					{resizable &&
+						<button ref={maxBtn} className="ri-stop-line ghost" title="最大化" onClick={handleMaximize}></button>}
 					<button className="ri-close-line" title="关闭" onClick={() => closeWindow(state)}></button>
 				</span>
 			</div>

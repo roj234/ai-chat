@@ -1,8 +1,9 @@
-import {EVENT_BUS, LOCKED, runningConversations} from "/src/states.js";
+import {EVENT_BUS, LOCKED, runningConversations, updateMessageIf,} from "/src/states.js";
 import {getMessages, updateConversation} from "/src/database.js";
 import {submitUserChatMessage} from "./api-request.js";
 import {lockConversation, unlockConversation} from "./conversation-lock.js";
 import {getImmediateMessages} from "./database.js";
+import {queueMacrotask} from "unconscious/common/queueMacrotask.js";
 
 function doInsert(msgs, items) {
 	const last = msgs.at(-1);
@@ -84,8 +85,9 @@ export const flushNotifications = (conv, messages) => {
 		else delete conv.pendingMessages;
 		if (remain.length === pm.length) return;
 
+		updateMessageIf(conv);
 		EVENT_BUS.post(['messageInject', 'flushed'], conv);
-		queueMicrotask(() => {
+		queueMacrotask(() => {
 			submitUserChatMessage(true, conv);
 		})
 		return updateConversation(conv, messages);

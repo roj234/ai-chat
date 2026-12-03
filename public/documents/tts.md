@@ -24,31 +24,5 @@
 
 ## RP
 
-相关实现位于 `plugins/tools/multimedia_generation.js` 
-它注册了两个自定义 code fence 渲染器，处理这两种代码块：
-
-````
-
-```image
-[可选:长宽比]
-提示词
-```
-
-```voice
-音色
-需要朗读的文本
-```
-
-````
-
-生成是声明式的，不是命令式的：模型写下“此处应有一张图”，代码负责把它变成图。模型不承担任务状态、文件路径、失败重试。
-> 当然，你可以点击图片右上角的重试按钮。  
-
-脚本还注册了「MultimediaGeneration」工具集，它不包含系统提示词，也不向模型暴露任何工具，
-它的目的是让你（用户）初始化工作区挂载，以缓存生成的图片
-
-语音生成使用 OpenAI 兼容 `/audio/speech` 端点
-
-> 可以试试这个：[qwen3-audio.cpp](https://github.com/roj234/qwen3-audio.cpp)  
-> 不过我 C++ 水平很菜，它只能跑 BF16 / F16  
-> 但是，audio.cpp 是静态编译，一个exe几百MB，我无法接受。
+相关实现位于 `plugins/gm_kit/GMToolkit.js`  
+详见[指南](../files/aint-rpm/SKILL.md)

@@ -141,7 +141,7 @@ export const copyCodeEventHandler = (e) => {
 		break;
 		case "save": {
 			const span = btn.parentElement.previousElementSibling;
-			const filename = span.dataset.name;
+			const filename = btn.closest('pre').dataset.name || null;
 			const lang = span.innerHTML.toLowerCase();
 
 			const file = new (filename?File:Blob)([code._value || code.textContent], filename);

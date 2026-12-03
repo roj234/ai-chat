@@ -1,0 +1,63 @@
+<style>
+  .term {
+    position: relative;
+    margin: 14px 0;
+    background: #0b110d;
+    color: #7dff9b;
+    border: 1px solid #1f4d2e;
+    border-radius: 5px;
+    overflow: hidden;
+    font-family: "JetBrains Mono", "Fira Code", "Consolas", monospace;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  }
+  .term::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0) 0px,
+      rgba(0, 0, 0, 0) 2px,
+      rgba(0, 0, 0, 0.16) 3px
+    );
+    pointer-events: none;
+  }
+  .term-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 12px;
+    background: #122218;
+    border-bottom: 1px solid #1f4d2e;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+  }
+  .term-title {
+    color: #b7f5c6;
+    font-weight: 600;
+  }
+  .term-status {
+    padding: 1px 7px;
+    border-radius: 3px;
+    background: rgba(125, 255, 155, 0.14);
+    border: 1px solid rgba(125, 255, 155, 0.4);
+    font-size: 11px;
+  }
+  .term-body {
+    margin: 0;
+    padding: 14px 16px;
+    font-size: 13px;
+    line-height: 1.65;
+    white-space: pre-wrap;
+    word-break: break-word;
+    text-shadow: 0 0 6px rgba(125, 255, 155, 0.28);
+  }
+</style>
+
+<div class="term">
+  <div class="term-head">
+    <span class="term-title">{{title|TERMINAL // LOG}}</span>
+    <span class="term-status">{{status|ONLINE}}</span>
+  </div>
+  <pre class="term-body" data-widget-content="raw"></pre>
+</div>

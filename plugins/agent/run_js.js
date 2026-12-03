@@ -57,7 +57,7 @@ export const JS_HOST_MODULES = {
 			ctx[lastWaited]--;
 			return { success: true, duration: 0, content: "Success" };
 		},
-		Wait({duration}) {
+		Wait({duration} = {}) {
 			const offset = ctx[lastWaited] || 0;
 			const pm = conv.pendingMessages || [];
 			const msgCount = pm.length;
@@ -261,16 +261,9 @@ export {
 		k: "math compute matrix vector imagine formula"
 	},
 	papaparse: {
-		path: "assets/sandbox/papaparse.min.js",
+		path: "assets/sandbox/papaparse.min.cjs",
 		description: "v5.0.2",
 		k: "office csv"
-	},
-	dayjs: {
-		alias: ['dayjs/locale/zh-cn', 'dayjs/plugin/isLeapYear'],
-		//url: 'https://cdn.jsdelivr.net/npm/dayjs@1/dayjs.min.js',
-		path: "assets/sandbox/dayjs.min.js",
-		description: "v1.x\n- builtins: locale/zh-cn, plugin/isLeapYear (DO NOT IMPORT, THEY ARE ALREADY USABLE)",
-		k: "date time"
 	},
 	xlsx: {
 		path: "assets/sandbox/xlsx.mini.min.js",
@@ -293,12 +286,6 @@ export {
 		path: "assets/lame.min.mjs",
 		description: "v1.2.1\nexport { Mp3Encoder, WavHeader }",
 		k: "lame audio encode mp3"
-	},
-	pptxgenjs: {
-		//url: 'https://cdn.jsdelivr.net/gh/gitbrent/pptxgenjs/dist/pptxgen.min.js',
-		path: "assets/sandbox/pptxgen.min.mjs",
-		description: "v4.0.1\nexport default pptxgen;\n- 用 addSlide() 而非 addNewSlide()\n- outputType 用 \"arraybuffer\" 或 \"uint8array\"，不能用 \"nodebuffer\"\n- 用 ChartType 而非 Charts",
-		k: "office powerpoint pptx"
 	},
 	'web-audio-engine': {
 		path: "assets/sandbox/offline-audio-context.js",
@@ -523,7 +510,7 @@ export const RunJS = {
 			const mod = JS_SANDBOX_MODULES[path];
 			if (mod) {
 				const src = mod.path;
-				return fetch(src, {
+				const p = fetch(src, {
 					referrerPolicy: 'no-referrer',
 				}).then(res => {
 					const content = res.headers.get('content-type');
@@ -531,7 +518,11 @@ export const RunJS = {
 					if (!content?.includes("javascript")) throwDOMException('Failed to fetch module '+src+': illegal content-type '+content, FSE_NotAllowed);
 					return res.text();
 				});
+				return Promise.all([p, src]);
 			}
+
+			if (path.startsWith("@host/")) throwDOMException('Failed to fetch module '+path+': Ensure relevant plugins are loaded', FSE_NotFound);
+
 
 			// TODO 实现 nodeResolve 函数
 			return readFile({ path: "node_modules/"+path }, {}, conv).catch(e => {
@@ -553,6 +544,7 @@ export const RunJS = {
 		let totalChars = 0;
 		let logFile = null;
 
+		const now = Date.now();
 		worker.handlers.log = (log) => {
 			if (import.meta.env.DEV && log === '[DEBUG] [ie] connected.') return;
 
@@ -564,7 +556,7 @@ export const RunJS = {
 				appendToLogFile(line);
 				tail = tail.slice(-HALF);
 			} else if (totalChars > MAX_OUTPUT_LENGTH) {
-				logFile = './runjs-' + Math.round(Date.now()/1000) + '-' + getRandomString(3) + '.log';
+				logFile = './runjs-'+Math.round(now/1000)+'-'+getRandomString(3)+'.log';
 
 				appendToLogFile(tail);
 				head = tail.slice(0, HALF);
@@ -617,6 +609,8 @@ export const RunJS = {
 					...secretNames,
 					...env,
 					SCRIPT_TIMEOUT: timeout * 1000,
+					SYNC_DEADLINE: now + timeout * 1000,
+					ASYNC_DEADLINE: now + 610000,
 					HOME: '~'
 				},
 				argv

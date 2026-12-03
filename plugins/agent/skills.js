@@ -1,9 +1,10 @@
-import {getToolParameters, parseFrontmatter, registerToolset} from "/src/toolset.js";
+import {getToolParameters, parseFrontmatter, registerToolset, toolScriptRegistry} from "/src/toolset.js";
 import {debugSymbol} from "unconscious";
 import {fileAccess} from "./Mounts.js";
 import {createAsyncQueue, stringCompare} from "/common/pure-utils.js";
 import {EVENT_BUS} from "/src/states.js";
 import {PLACEHOLDERS} from "/src/utils/placeholder.js";
+import {showToast} from "../../src/components/Layer.js";
 
 const SKILL_INFO = debugSymbol("Skills");
 const glob = fileAccess("list");
@@ -60,7 +61,7 @@ Note: To avoid cache miss, new skills are not loaded automatically, create a new
 			}, {}, conv);
 		}
 
-		return "Path: "+path+"\n\n---\n\n"+str;
+		return "Base directory for this skill: "+path.slice(0, path.lastIndexOf('/'))+"\n\n---\n\n"+str;
 	},
 	title(req, ctx) {
 		const skill = getToolParameters(ctx, req).name;
@@ -74,12 +75,13 @@ const copyFile = (name, toBase, conv) => {
 	}).then(blob => {
 		return writeBinary({
 			path: toBase+name,
-			content: blob
+			content: blob,
+			ignoreWP: true
 		}, 0, conv);
 	})
 }
 
-const SKILL_VERSION = "3";
+const SKILL_VERSION = "5";
 const nothing = {};
 
 EVENT_BUS.on('convCacheClear', (conv) => { delete conv[SKILL_INFO]; });
@@ -97,16 +99,13 @@ export async function getSkillCache(conv) {
 					limit: 1,
 					noTruncate: true,
 				}, 0, conv);
-				if (version !== SKILL_VERSION) throw '';
+				if (version < SKILL_VERSION) throw '';
 			} catch {
 				const aintSkills = await glob({
 					path: "~/skills",
 					pattern: "aint-*",
 					json: true
 				}, nothing, conv);
-
-				const fs = conv.mnt.skills;
-				fs.fs_readonly = false;
 
 				await Promise.allSettled(aintSkills.map(data => deleteFile({path: "~/skills/"+data[0]}, nothing, conv)));
 
@@ -119,11 +118,16 @@ export async function getSkillCache(conv) {
 					copyFile("aint-wait/watch-window.js", "~/skills/", conv),
 					copyFile("aint-comfy/SKILL.md", "~/skills/", conv),
 					copyFile("aint-comfy/comfy.d.ts", "~/skills/", conv),
-					writeFile({ path: "~/skills/.aint-skill-version", content: SKILL_VERSION, overwrite: true }, nothing, conv),
+					copyFile("aint-rpm/SKILL.md", "~/skills/", conv),
+					copyFile("aint-rpm/widgets/clue.html", "~/skills/", conv),
+					copyFile("aint-rpm/widgets/letter.html", "~/skills/", conv),
+					copyFile("aint-rpm/widgets/scene.html", "~/skills/", conv),
+					copyFile("aint-rpm/widgets/terminal.html", "~/skills/", conv),
+					copyFile("aint-chart/SKILL.md", "~/skills/", conv),
 					EVENT_BUS.post(['initSkills'], conv, writeFile)
 				]);
-				p.finally(() => fs.fs_readonly = true);
 				await p;
+				await writeFile({ path: "~/skills/.aint-skill-version", content: SKILL_VERSION, overwrite: true, ignoreWP: true }, nothing, conv);
 			}
 		}
 
@@ -146,7 +150,7 @@ export async function getSkillCache(conv) {
 				}, nothing, conv);
 				const [metadata, content, offset] = parseFrontmatter(str);
 				if (!('name' in metadata)) return;
-				if (metadata.xAiChatShellOnly && conv.fs_type !== 'api') return;
+				if (metadata.shellRequired && conv.fs_type !== 'api') return;
 				index[metadata.name] = [path, offset];
 
 				if (!metadata.disableModelInvocation)
@@ -157,25 +161,35 @@ export async function getSkillCache(conv) {
 		await finish();
 
 		sortable.sort((a, b) => stringCompare(a.name, b.name)).forEach(metadata => {
-			prompt += metadata.name+":\n"+metadata.description+"\n\n";
+			const desc = metadata.description;
+			prompt += metadata.name+":\n"+(desc.length > 255 ? desc.slice(0,252)+'...' : desc)+"\n\n";
 		});
 
 		return conv[SKILL_INFO] = {
 			index,
-			prompt: prompt + '</skills>'
+			prompt: (sortable.length ? prompt.slice(0, -1) : 'No skills available.\n') + '</skills>'
 		};
 	}
 
 	return skillCache;
 }
 
-registerToolset("Skills", "技能\n让模型按任务加载对应的操作指南。", [Skill], {
+EVENT_BUS.on('getSkill', async (conv, path) => {
+	const name = path[1];
+	if (!conv.mnt?.skills) await toolScriptRegistry['Use'].script({modules: ['Skills']}, {}, conv);
+	return Skill.script({name}, 0, conv).catch(() => {
+		showToast("未找到技能 "+name, 'error');
+		return "";
+	});
+})
+
+registerToolset("Skills", "技能 [管理](aint-fs://skills)\n让模型按任务加载对应的操作指南。", [Skill], {
 	default: true,
 	async systemPrompt(conv) {
 		return (await getSkillCache(conv)).prompt;
 	},
 	onActivated(conv) {
-		(conv.mnt || (conv.mnt = {}))["skills"] = {
+		(conv.mnt ??= {})["skills"] = {
 			fs_builtin: true,
 			fs_base: "skills",
 			fs_name: "技能目录",

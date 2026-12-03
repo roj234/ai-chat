@@ -21,7 +21,7 @@ import {
 } from "../database.js";
 import {LRUCache} from "@roj234/lru-cache";
 import {sleep, throwDOMException} from "/common/pure-utils.js";
-import {isLanAddress} from "../../common/isLanAddress.js";
+import {isLanAddress} from "/common/isLanAddress.js";
 
 let clientId;
 
@@ -458,6 +458,13 @@ _FakeBlob.prototype = {
 	async arrayBuffer() {return (await this.blob()).arrayBuffer();},
 	async bytes() {return (await this.blob()).bytes();},
 	async text() {return (await this.blob()).text();},
+	/*slice(start, end, type) {
+		const offset = (this._off || 0) + start;
+		const override = {...this,_off: offset,_slice:true};
+		if (end) override.size = end - start;
+		if (type) override.type = type;
+		return new _FakeBlob(this.hash,override);
+	},*/
 };
 
 const u_getBlobInfo = batched("blob");

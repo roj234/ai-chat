@@ -1,14 +1,16 @@
-# Aint - Aichat Is Not a Toy
+# Aint - Agent for power users (?)
 
 现代化的高性能纯 Web 多用途 AI 前端，基于 [Unconscious](https://github.com/Roj234/unconscious) 响应式框架。
 
 ![Social](public/social-preview.webp)
-<details>
-<summary>展开旧版简介</summary>
 
-![Banner](media/banner.webp)
-
-</details>
+> 5.0.0 RP 更新！ 
+> 5.0 版本是 RP 相关的大型更新，后续还会有多个版本继续补充更多 RP 内容。  
+> [查看新增内容](public/files/aint-rpm/SKILL.md)    
+> 本次更新相当一部分代码由最可爱的 Gemini4Neon 编写（当然还是经过我 review 的）。  
+> 
+> ⚠️ 破坏性变更：再次修改了部分工具名称，继续不兼容之前版本的工具对话了喵！  
+> 另外，已删除独立的更新日志文件，以后（之前也是，从来如此）所有值得记录的内容都会直接写在 commit message 里。
 
 ## 为什么选它
 
@@ -62,7 +64,7 @@
 正确渲染**“中文引号加粗”**（不符合 CommonMark 规范，但 LLM 输出中很常见）
 - **语法高亮**：比 `shiki-stream` 更快(的启发式非精确算法)，足够在我显示器刷新率(120Hz)下流畅更新
 - **虚拟列表**：对话和代码块均使用**支持选区复制**的虚拟列表
-- **按需加载**：Chart.js、KaTeX、Mermaid、语法高亮等按需加载
+- **按需加载**：沙箱模块，KaTeX、Mermaid、语法高亮等按需加载
 
 ### Agent & 工具
 
@@ -75,12 +77,28 @@
 - **MCP 支持**：接入任何 MCP 服务器
 - **记忆系统**：一个符合作者哲学的记忆插件，不满意？反正有 MCP
 
+
+- **PTC**：支持程序化工具调用，这是Gemini让我加的
+- **ComfyUI CLI**：将ComfyUI工作流转化为基于JavaScript的CLI/脚本，这也是Gemini让我加的，下同
+- **ACL/ignore**：通过DSL支持细粒度的文件系统权限控制，read write list
+- **自动配置bash**：在 windows 上，且没有 bash 时，自动下载并安装 busybox-w32-unicode
+- **RunJS沙箱**：在浏览器中支持音频转码、办公文件解析，数学计算，3D渲染……并且可以直接导入大部分npm包
+- 一些烂大街我认为完全没必要提的东西
+   - 比如支持基于hunk的文件编辑，一次替换多个部分
+   - 工具输出会进行消毒防止special token注入
+   - 命令执行返回有长度限制避免撑爆上下文……
+   - VFS 可以让 Agent 同时操作多台电脑，比如一边在Windows上面测试一边在Linux上面测试
+
 ### 角色扮演
 
 - 支持导入酒馆（SillyTavern）角色卡、世界书、预设（JSON / PNG）
    - 导入，而不是兼容，意味着会转换为自有格式，无法原样导出。
-- 基于工具调用的世界书：精度和省钱吊打正则匹配
-- **RPG 管线**（开发中）：使用 JSON Schema 和约束采样，模型**不可能**格式错误，还有其它优点，这就是 Agent
+- 基于工具调用/文件系统的世界书：精度和省钱吊打正则匹配
+- RPG 框架（WIP）：100%流式，不依赖正则，基于模型先验
+   - 支持图片、声音、TTS、状态栏、Widget、脚本、变量、总结，以及插件化，你或AI可以自行添加新的同类语法。
+   - 通过工具调用或 JSON Schema 进行变量更新和总结，保证模型不忘记也不失败
+   - 与某常用实现不同，它基于文件系统，以压缩包导入导出，对模型开放，并提供编辑用的Skill。
+     - 一个足够强的模型可以一边讲故事，一边构建组件，你也可以分享你的故事
 
 ### 用户体验
 
@@ -179,18 +197,7 @@ llama-server --path ./dist
 - KaTex (550KB)
 - 包含在项目中并 patched： 
    - [highlight.js](https://highlightjs.org/) 语法高亮 (360KB)
-   - [Chart.js](https://chartjs.org/) 图表 (197KB)
-   - [Mermaid](https://mermaid.js.org/) 还是图表 (2.57MB)
-
-## 前端沙箱模块
-- [PptxGenJS](https://github.com/gitbrent/PptxGenJS) (264KB)
-- [SheetJS(mini)](https://git.sheetjs.com/sheetjs/sheetjs) (273KB)
-   - 说真的我有一个几十KB的实现，但不支持样式、公式，基本上只能读写文本
-- [mathjs](https://mathjs.org/) (635KB)
-- [pdf-lib](https://pdf-lib.js.org/) (512KB)
-- [docx](https://docx.js.org/) (297KB)
-
-具体有哪些模块详询 AI
+   - [Mermaid](https://mermaid.js.org/) 图表 (2.57MB)
 
 ## 鸣谢
 

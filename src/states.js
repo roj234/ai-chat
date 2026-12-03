@@ -213,6 +213,7 @@ export const LOG_CACHE = debugSymbol("BillingLog");
 
 export const BRANCH_MANAGER = debugSymbol("BranchManager");
 export const LOCKED = debugSymbol("ServerLocked");
+export const CURRENT_EDITING = debugSymbol("EditingNow");
 
 /** @param {AiChat.Conversation} conv */
 export const updateMessageIf = (conv) => {

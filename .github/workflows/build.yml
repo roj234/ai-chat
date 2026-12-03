@@ -53,6 +53,56 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Run tests (ai-chat)
+        working-directory: packages/ai-chat
+        run: |
+          node --version
+          npm test
+
+      - name: Run tests (@roj234 packages)
+        shell: bash
+        env:
+          # 已知挂掉的包可以在这里临时屏蔽（空格分隔的包名），修好后记得删掉
+          SKIP_PACKAGES: ""
+        run: |
+          set -uo pipefail
+          failed_count=0
+          failed_names=""
+          skipped_names=""
+          for dir in packages/@roj234/*/; do
+            [ -f "${dir}package.json" ] || continue
+            name=$(node -p "require('./${dir}package.json').name" 2>/dev/null || basename "$dir")
+            case " ${SKIP_PACKAGES:-} " in
+              *" $name "*)
+                echo "::warning::跳过 $name（在 SKIP_PACKAGES 中）"
+                skipped_names="$skipped_names $name"
+                continue
+                ;;
+            esac
+            has_test=$(node -p "const p=require('./${dir}package.json'); p.scripts?.test ? 1 : 0" 2>/dev/null || echo 0)
+            if [ "$has_test" != "1" ]; then
+              echo "::notice::$name 没有 test 脚本，跳过"
+              continue
+            fi
+            echo "::group::$name"
+            if (cd "$dir" && npm test); then
+              echo "::endgroup::"
+              echo "✅ $name"
+            else
+              echo "::endgroup::"
+              echo "::error::$name 测试失败"
+              failed_count=$((failed_count + 1))
+              failed_names="$failed_names $name"
+            fi
+          done
+          if [ -n "$skipped_names" ]; then
+            echo "::notice::被 SKIP_PACKAGES 跳过:$skipped_names"
+          fi
+          if [ "$failed_count" -ne 0 ]; then
+            echo "::error::$failed_count 个包测试失败:$failed_names"
+            exit 1
+          fi
+
       - name: 并行构建两个前端版本
         shell: bash
         run: |

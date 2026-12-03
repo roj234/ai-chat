@@ -1,0 +1,44 @@
+
+.gm-pill {
+	display: inline-flex;
+	gap: 2px;
+	padding: 1px 2px;
+	margin: 0 1px;
+	font-size: 14px;
+	cursor: pointer;
+	user-select: none;
+
+	color: var(--muted);
+	transition: color 0.15s, transform 0.1s;
+
+	&:hover {
+		background: var(--chip-hover);
+		color: inherit !important;
+	}
+	&:active {
+		transform: scale(0.96);
+	}
+
+	&[data-playing="true"] {
+		color: color-mix(in srgb, #3b82f6 55%, currentColor);
+		background: color-mix(in srgb, #3b82f6 14%, transparent);
+
+		& .ri-music-fill {
+			animation: gm-pulse 1.2s ease-in-out infinite;
+		}
+	}
+
+	&[data-error] {
+		border-color: var(--error-block-border);
+
+		& .ri-error-warning-fill {
+			color: var(--error);
+		}
+	}
+}
+
+/* ---- 动画 ---- */
+@keyframes gm-pulse {
+	0%, 100% { opacity: 1; }
+	50% { opacity: 0.4; }
+}

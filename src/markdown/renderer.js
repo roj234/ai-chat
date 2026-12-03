@@ -1,18 +1,40 @@
 import * as fastmd from '@roj234/mdstream';
+import {VOID_TAGS} from '@roj234/mdstream';
 
 import {SafeImage} from "../components/SafeImage.jsx";
 import {highlight} from "./highlight.js";
 import {EVENT_BUS} from "../states.js";
+import {betterObject} from "@roj234/shared/objects";
+import {HTMLTagKinds} from "./markdown.js";
+import {createMatcher} from "@roj234/shared/strings";
+import {parseJson5} from "@roj234/stream-json";
 
-const customCodeRenderer = {};
+const customCodeRenderer = Object.create(null);
+const customElementRenderer = Object.create(null);
 /**
  *
  * @param {string} type
- * @param {function(code: string, language: string, node: HTMLElement, is_finished: boolean, context: Object): void} htmlGenerator
+ * @param {function(code: string, language: string, node: HTMLElement, is_finished: boolean, context: AiChat.MarkdownRendererOptions): void} htmlGenerator
  */
 export const registerCodeBlockRenderer = (type, htmlGenerator) => customCodeRenderer[type] = htmlGenerator;
+/**
+ *
+ * @param {string} type
+ * @param {function(): HTMLElement} htmlGenerator
+ * @param {boolean} [voidTag]
+ */
+export const registerElementRenderer = (type, htmlGenerator, voidTag) => {
+	customElementRenderer[type] = htmlGenerator;
+	if (voidTag) VOID_TAGS.add(type);
+	HTMLTagKinds['basic'].push(type);
+}
 
-const EXTERNAL_URL = /^(?:https?:\/\/|blob:|data:)/i;
+const OBJ = Object.create(null);
+const ESCAPE = 92;
+const SPACE = 32;
+const EQ = 61;
+const QUOTE1 = 39;
+const QUOTE2 = 34;
 
 const getInnerHTML = node => {
 	if (node._value) return node._value;
@@ -26,7 +48,50 @@ const getInnerHTML = node => {
 	return html;
 };
 
-const allowedAttributes = new Set(["class", "style", "href", "width", "height", "align", "start", "checked", "lang", "title", "open"]);
+const allowedAttributes = createMatcher([
+	'class','style','title','lang','dir','align','width','height',
+	'start','checked','open','colspan','rowspan','scope','reversed','value',
+	'alt',
+	/^data-/,
+]);
+
+const SAFE_SCHEMES_A = createMatcher(['http:', 'https:', 'file:', /^aint-/]);
+const SAFE_SCHEMES_IMG = new Set(['blob:', 'data:']);
+
+const isSafeHref = (value, img) => {
+	try {
+		const url = new URL(value, document.baseURI);
+		const protocol = url.protocol;
+		if (SAFE_SCHEMES_A(protocol) || (img && SAFE_SCHEMES_IMG.has(protocol)))
+			return url;
+	} catch {}
+	return false;
+};
+
+const styleHost = document.implementation.createHTMLDocument('').createElement('div');
+const BAD_CSS_VALUE = /url\s*\(|image-set\s*\(|src\s*\(|@import/i;
+
+const sanitizeStyle = cssText => {
+	const style = styleHost.style;
+	style.cssText = cssText;
+
+	for (let i = style.length - 1; i >= 0; i--) {
+		const prop = style[i];
+		const val = style.getPropertyValue(prop);
+
+		if (
+			prop.startsWith('--') ||
+			BAD_CSS_VALUE.test(val) ||
+			(prop === 'position' && /^fixed$/i.test(val.trim()))
+		) {
+			style.removeProperty(prop);
+		}
+	}
+
+	const clean = style.cssText;
+	style.cssText = '';
+	return clean;
+};
 
 /**
  * @param {HTMLElement} root
@@ -118,9 +183,10 @@ export function createMarkdownRenderer(root, options = {}) {
 
 				case fastmd.EQUATION_BLOCK:
 				case fastmd.EQUATION_INLINE: slot = <math />; break;
-				case fastmd.HTML_ELEMENT: slot = document.createElement(__element_id); break;
-				case fastmd.QUOTE:
-					slot = <q />
+				case fastmd.HTML_ELEMENT:
+					slot = customElementRenderer[__element_id]?.() ?? document.createElement(__element_id);
+				break;
+				case fastmd.QUOTE: slot = <q />;
 			}
 
 			nodes.push(parent.appendChild(slot));
@@ -147,6 +213,7 @@ export function createMarkdownRenderer(root, options = {}) {
 				}
 			}
 
+			node.onClose?.(options);
 			return node.nodeName;
 		},
 		add_text(text, parser) {
@@ -176,7 +243,10 @@ export function createMarkdownRenderer(root, options = {}) {
 						node.dataset.katex = 1;
 
 						import('./katex.js').then((katex) => {
-							const cleanFormula = node._value.replace(/\p{Script=Han}+/gu, '\\text{$&}');
+							const cleanFormula = node._value.replace(
+								/\\(?:text|textbf|textit|textrm|textsf|texttt|mathrm|operatorname|hbox)\s*\{[^}]*\}|(\p{Script=Han}+)/gu,
+								(m, han) => (han ? `\\text{${han}}` : m)
+							);
 							node.innerHTML = katex.renderToString(cleanFormula, {throwOnError: false, displayMode});
 						}).catch(e => {
 							let text = markdownOriginalText(dollar, displayMode);
@@ -215,64 +285,122 @@ export function createMarkdownRenderer(root, options = {}) {
 			else lastChild.appendData(text);
 		},
 		set_attr(name, value) {
+			if (/^on/i.test(name)) return;
+
 			const node = nodes.at(-1);
 
 			if (name === fastmd.LANG && !options.noHighlight) {
-				let [language, filename] = value.split(":", 2);
+				const pre = node.closest("pre.code-block");
+				if (!pre) return;
 
-				const owner = node.previousElementSibling.querySelector(".code-header");
-				let span = owner.firstElementChild;
-				if (span.className) owner.prepend(span = <span />);
-				if (filename) {
-					owner.lastElementChild.prepend(<button className="ri-download-2-line ghost" data-action="save" title="下载代码"></button>);
-					span.dataset.name = filename;
+				let language = value;
+				let meta = OBJ;
+				let idx = value.indexOf(' ');
+				if (idx > 0) {
+					meta = Object.create(betterObject);
+					language = value.slice(0, idx);
+
+					let tmp;
+					let prevI = idx+1;
+					let quote = 0;
+					for (let i = prevI; i <= value.length; i++) {
+						const ch = value.charCodeAt(i);
+						if (quote) {
+							if (ch === quote) {
+								quote = 0;
+							} else {
+								if (ch === ESCAPE) i++;
+							}
+							continue;
+						}
+						if (ch === SPACE || isNaN(ch)) {
+							let segment = value.slice(prevI, i);
+							if (null == tmp) {
+								if (segment) meta[segment] = true;
+							} else {
+								try {
+									const ch = segment.charCodeAt(0);
+									if (ch === QUOTE1 || ch === QUOTE2) {
+										segment = parseJson5(segment);
+									}
+								} catch {}
+								meta[tmp] = segment;
+							}
+							prevI = i+1;
+							tmp = null;
+						}
+						if (ch === EQ && tmp == null) {
+							tmp = value.slice(prevI, i);
+							prevI = i+1;
+						}
+						if (ch === QUOTE1 || ch === QUOTE2) {
+							quote = ch;
+						}
+					}
+
+					pre._meta = meta;
+					try {
+						Object.assign(pre.dataset, meta);
+					} catch {
+						// 不做错误处理了
+					}
 				}
+
+				const owner = pre.children[0].children[0];
+				let span = owner.firstElementChild;
+				if (span.className) owner.prepend(span = <span className="ellipsis" />);
+
+				const filename = meta.name;
+				if (filename) owner.lastElementChild.prepend(<button className="ri-download-2-line ghost" data-action="save" title="下载代码"></button>);
 				span.innerText = filename || language;
 
 				value = language;
-				node.closest("pre.code-block").setAttribute(name, value);
-			}
-
-			if (!options.trusted) {
-				if (name === fastmd.SRC && !options.noImage) {
-					node.replaceWith(<SafeImage fs={options.fs} src={EXTERNAL_URL.test(value) ? value : (options.base||'')+value} title={node.title} external={options.external} />);
-					return;
-				}
-
-				if (name === "style" && value.includes("url")) return;
-				if (!allowedAttributes.has(name)) return;
+				pre.setAttribute(name, value);
 			}
 
 			if (name === fastmd.HREF) {
-				if (value.toLowerCase().startsWith("javascript:")) return;
+				const safeHref = isSafeHref(value);
+				if (!safeHref) return;
 
 				if (value[0] !== '#') {
-					if (EXTERNAL_URL.test(value)) {
+					const isRemote = safeHref.origin !== 'file://' && safeHref.origin !== location.origin;
+					if (isRemote) {
+						const scheme = safeHref.protocol.slice(0, -1);
+						if (!options.external && (scheme !== 'http' && scheme !== 'https') && EVENT_BUS.post(['mdURI', scheme], value, node, options)) return;
+
 						node.target = "_blank";
 						node.rel = "noopener noreferrer";
-						if (!options.trusted)
-							node.prepend(<i className="ri-external-link-line" />)
+						node.prepend(<i className="ri-external-link-line" />);
 					} else if (!options.external) {
-						const scheme = /^([a-z]+):\/\//i.exec(value)?.[1];
-						if (scheme && scheme.toLowerCase() !== 'file') {
-							if (EVENT_BUS.post(['mdURI', scheme], value, node, options.fs)) return;
-						}
 						node.style.cursor = 'pointer';
 						node.addEventListener('click', () => EVENT_BUS.post(['viewFile'], (options.base||'')+value, node, options.fs));
 						return;
 					}
 				}
+			} else if (!options.trusted) {
+				if (name === fastmd.SRC) {
+					const safeHref = isSafeHref(value, true);
+					if (!safeHref || options.noImage) return;
+
+					const isRemote = safeHref.origin !== 'null' && safeHref.origin !== location.origin;
+					if (node.classList.contains('safe-image') || (isRemote && node.tagName === 'IMG')) {
+						const dom = <SafeImage fs={options.fs} src={isRemote ? value : (options.base||'')+value} title={node.title} external={options.external} />;
+						nodes[nodes.length - 1] = dom;
+						node.replaceWith(dom);
+						return;
+					}
+				}
+				else if (name === "style") {
+					value = sanitizeStyle(value);
+					if (!value) return;
+				}
+				else if (!allowedAttributes(name) && !node.tagName.includes('-')) return;
 			}
 
 			const filter = options.attrFilter;
 			if (filter && null == (value = filter(node, name, value))) return;
 
-			const attr = node.attributes[name];
-			if (!attr) {
-				node.setAttribute(name, value);
-			} else {
-				attr.value += value;
-			}
+			node.setAttribute(name, value);
 		}
 	}
 }

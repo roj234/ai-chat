@@ -224,6 +224,7 @@ declare global {
             maxContext: number
 
             jsonSupport: 0 | 1 | 2 | 3
+            toolChoiceSupport: 0 | 1 | 2
         }
 
         type SamplingConfig = {
@@ -297,7 +298,6 @@ declare global {
 
             nickname: string;
 
-            combineToolCalls: 0 | 1,
             expandThinkBlock: 0 | 1,
             checkUpdate: 0 | 1,
 
@@ -409,7 +409,6 @@ declare global {
         };
 
         type FunctionToolInteractiveMode = false | true | "secure";
-        type FunctionToolReentrantMode = false | true | "stateless";
 
         type FunctionToolImpl<Payload> = {
             // 交互模式
@@ -422,8 +421,7 @@ declare global {
             //
             // - false/默认:    script()只执行一次，适用于状态存放在工具内或对话外的工具（如扔骰子(internal)，文件操作(external)）
             // - true:         script()在切换到分支/导入时顺序执行，适用于状态存放在全局存储的工具（如变量更新(global)）
-            // - 'stateless':  script()在渲染前执行一次，适用于无状态工具（如 chart 从参数构造图表）
-            reentrant?: FunctionToolReentrantMode;
+            reentrant?: boolean;
 
             // 禁止在子代理中使用
             requireUI?: boolean;
@@ -533,9 +531,12 @@ declare global {
             stream?: boolean,
             noImage?: boolean,
             trusted?: boolean,
+            external?: boolean,
 
-            fs?: AiChat.FileSystemInstance,
+            fs?: FileSystemInstance,
             base?: string,
+
+            conversation?: Conversation;
         }
 
         type FileSystemInstance = {};
@@ -910,5 +911,21 @@ declare global {
              */
             unfold(block: Message): Message[];
         }
+
+        type ChartSeries = {
+            name: string,
+            type: 'bar' | 'line',
+            axis: 'left' | 'right',
+            color: string,
+            style?: CSSStyleDeclaration,
+            data: number[]
+        }
+
+        type ChartConfig = {
+            w: number, h: number,
+            m: { t: number, r: number, b: number, l: number },
+            labels: string[],
+            series: ChartSeries[]
+        };
     }
 }

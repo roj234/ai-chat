@@ -3,7 +3,7 @@ import {connectBestServer, prettyError} from "/src/utils/utils.js";
 import {kvListSet} from "/src/database.js";
 import {ContentPart} from "/src/toolset.js";
 import {$computed, $state, unconscious} from "unconscious";
-import {FSE_NotFound, throwDOMException} from "/common/pure-utils.js";
+import {FSE_NotFound, FSE_NotSupported, throwDOMException} from "/common/pure-utils.js";
 
 export const BACKEND_SERVER_KVLIST_ID = "fs_backend_uri";
 
@@ -103,11 +103,12 @@ export const createRemoteFileSystem = (baseUrl, pat, fileBase, cap) =>
 			// Append extra params as query string
 			const sep = endpoint.includes('?') ? '&' : '?';
 
-			const {content, stream: s1, signal: s2, metaOnly, offset, ...rest} = parameters;
+			const {content, stream: s1, signal: s2, metaOnly, offset, lastModified, ...rest} = parameters;
 			body = content;
 			stream = s1;
 			if (metaOnly) method = "HEAD";
 			if (offset) headers['Range'] = `bytes=${parameters.offset}-`;
+			if (lastModified) headers['X-MTime'] = lastModified;
 			signal = s2;
 
 			endpoint += sep + new URLSearchParams(Object.entries(rest));
@@ -129,7 +130,7 @@ export const createRemoteFileSystem = (baseUrl, pat, fileBase, cap) =>
 				signal
 			});
 		} catch (e) {
-			throw "FileService dead";
+			throw "FileService connection error";
 		}
 
 		const mime = response.headers.get("content-type") || "";
@@ -146,19 +147,29 @@ export const createRemoteFileSystem = (baseUrl, pat, fileBase, cap) =>
 		}
 
 		if (!response.ok) {
-			if (status === 502)
-				throw "FileService dead";
+			if (status === 502) throw "FileService connection error";
+
+			if (status === 405 || (status === 404 && response.headers.get("content-length") === "0")) {
+				throw FSE_NotSupported+`: ${func} in this VFS`;
+			}
 
 			if (mime.includes("application/json")) {
-				if (status === 404 && response.headers.get("content-length") === "0") {
-					throw `${func} is not implemented in this VFS`;
-				}
 				throw (await response.json()).error;
 			}
 			throw (await response.text());
 		}
 
-		if (mime === "application/octet-stream" || func === 'readRaw' || func === 'thumb') return stream ? response : await response.blob();
+		if (mime === "application/octet-stream" || func === 'readRaw' || func === 'thumb') {
+			if (stream) {
+				return response;
+			} else {
+				let blob = await response.blob();
+				if (func === 'readRaw') {
+					blob = new File([blob], decodeURIComponent(response.headers.get('x-name')), { type: blob.type, lastModified: parseInt(response.headers.get('x-mtime'), 10) });
+				}
+				return blob
+			}
+		}
 		if (mime.startsWith("image/")) return new ContentPart().image(await response.blob());
 		if (mime.includes("application/json")) return await response.json();
 		return await response.text() || "Success";

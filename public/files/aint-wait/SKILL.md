@@ -1,6 +1,6 @@
 ---
-name: 'wait'
-description: "不阻塞 不轮询 省钱 等待事件通知"
+name: 'wait-guide'
+description: "Handle asynchronous tasks using the 'Wait' tool instead of polling."
 ---
 
 # 等待
@@ -53,7 +53,7 @@ while (!(Test-Path dist\index.js)) { Start-Sleep -Milliseconds 200 }
 ## 等 GUI 窗口（仅 Windows）
 
 这个方案适用于较为复杂的轮询场景，无法用一行 bash 表达：写成脚本，让代码替你轮询。  
-编写这种脚本，请阅读 `ptc-guide`。
+编写这种脚本，请使用 `ptc` 技能。
 
 ```
 RunJS({path: "~/skills/aint-wait/watch-window.js", argv: ["--title", "记事本"], timeout: 60})

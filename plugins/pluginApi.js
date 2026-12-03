@@ -88,22 +88,24 @@ EditableMessageRoles.add(USER_PROMPT_ROLE);
 MessageRoles[USER_PROMPT_ROLE] = {
 	name: "提示块",
 	compose(self, output) {
-		if (self[USER_PROMPT]) {
+		const prompt = self[USER_PROMPT] ?? self.prompt;
+		if (prompt) {
 			output.push({
 				role: "user",
-				content: self[USER_PROMPT]
+				content: prompt
 			});
 		} else {
-			throw '找不到提示词，请重新调用SchemaRole';
+			throw '找不到该消息的真实提示词';
 		}
 	},
 	renderContent(self, chunks, index, isEditing, messages, defaultRenderContent) {
-		if (self[USER_PROMPT]) {
+		const prompt = self[USER_PROMPT] ?? self.prompt;
+		if (prompt) {
 			chunks.push({
 				type: "think",
 				think: {
-					title: "展开完整提示",
-					content: self[USER_PROMPT]
+					title: "显示完整内容",
+					content: prompt
 				}
 			});
 		} else {

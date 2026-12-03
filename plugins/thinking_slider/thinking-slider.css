@@ -184,16 +184,9 @@
 		left: clamp(calc(var(--half) - 12px), var(--p), calc(100% - var(--half) + 12px));
 		max-width: calc(100% + 24px);
 		transform: translateX(-50%);
-		opacity: 0;
 		pointer-events: none;
 		color: var(--ts-accent);
 		font: 12px/16px ui-monospace, SFMono-Regular, Consolas, monospace;
 		font-variant-numeric: tabular-nums;
-		transition: opacity 120ms;
-	}
-
-	& .control.active + .labels .budget,
-	& .control:focus-within + .labels .budget {
-		opacity: 1;
 	}
 }

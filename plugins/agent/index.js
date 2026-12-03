@@ -1,9 +1,9 @@
-import {COMMAND_REGISTRY} from "../../src/commands.js";
+import {COMMAND_REGISTRY} from "/src/commands.js";
 import {VHandle} from "./VirtualFileSystem.js";
 import {createWebFileSystem} from "./WebFSDriver.js";
 import {unconscious} from "unconscious";
 import {EVENT_BUS, selectedConversation} from "/src/states.js";
-import {callFileSystemFunc, FS_SOURCE, getFileSystem} from "./Mounts.js";
+import {callFileSystemFunc, createFileSystem, FS_SOURCE, getFileSystem} from "./Mounts.js";
 
 export {fileAccess, createFileSystem, createFileSystemAsync, callFileSystemFunc, getFileSystem, FS_SOURCE, FS_INSTANCE, vfsIdentity} from "./Mounts.js";
 export {getChangeableFiles, FileChangerNames} from "./overwrite-monitor.js";
@@ -35,16 +35,34 @@ export const resolveVirtualUrl = (fs, path) => {
 };
 
 EVENT_BUS.on('resolveUrl', async (path, _, fs) => {
+	const url = new URL(path, 'file:///');
+	let hostname = url.hostname;
+	path = decodeURIComponent(hostname+url.pathname.slice(hostname?0:1));
+
 	if (fs == null) {
 		const conv = unconscious(selectedConversation);
 		if (!conv) return;
 		[path, fs] = await getFileSystem(path, conv, true);
 	}
 
-	const url = new URL(path, 'http://0');
-	const realpath = decodeURIComponent(url.pathname.slice(1));
 	const fsType = fs[FS_SOURCE].fs_type;
-	return (fsType !== 'local' && fsType !== 'opfs' && resolveVirtualUrl(fs, realpath)) || callFileSystemFunc(fs, 'readRaw', { path: realpath });
+	return (fsType !== 'local' && fsType !== 'opfs' && resolveVirtualUrl(fs, path)) || callFileSystemFunc(fs, 'readRaw', { path: path });
+});
+
+EVENT_BUS.on(['mdURI', 'aint-fs'], (uri, _, a) => {
+	const path = uri.slice(10);
+	a.onclick = ev => {
+		const definition = unconscious(selectedConversation)?.mnt?.[path] ?? {
+			fs_builtin: true,
+			fs_base: path,
+			fs_name: path,
+		};
+		createFileSystem(definition).then(fs => {
+			EVENT_BUS.post(['viewFile'], '', null, fs);
+		})
+	};
+	a.style.cursor = 'pointer';
+	return true;
 });
 
 COMMAND_REGISTRY['vfs'] = [

@@ -115,16 +115,16 @@ There are ${memories} in total, which > 100. You should remove stale entries wit
 	return memoryCache;
 }
 
-registerToolset("Memories", "人格与长期记忆", [], {
+registerToolset("Memories", "人格与长期记忆 [管理](aint-fs://memory)", [], {
 	systemPrompt: getMemoryCache,
-	onActivated(conv) {
-		(conv.mnt || (conv.mnt = {}))["memory"] = {
+	async onActivated(conv) {
+		(conv.mnt ??= {})["memory"] ??= {
 			fs_builtin: true,
 			fs_base: "memory",
 			fs_name: "长期记忆",
 			//fs_readonly: true
 		};
-		getMemoryCache(conv);
+		await getMemoryCache(conv);
 		return [];
 	},
 	onDeactivated(conv) {

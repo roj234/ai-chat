@@ -39,21 +39,20 @@ media/             音效、供应商预设、默认提示词与介绍图
 plugins/           前端插件（按需 import）
   PluginRegistry.js  插件加载
   pluginApi.js       window.Aint API接口（前端调试/扩展入口）
-  document_viewer.js 设置面板【文档】：应用内浏览 public/README_doc.md
-  log_viewer/        设置面板【统计】：请求日志与计费面板
   agent/             文件系统抽象、文件与 Shell 工具、技能、RunJS 沙箱、AGENTS.md 注入
-  managers/          Blob 管理器、工具管理器
-  fileManager/       文件浏览器 / 预览 / 终端
-  context_mgmt/      主动和被动上下文压缩
-  rp_basic/          角色扮演基础（角色卡 / 世界书 / 预设）
-  rp_kit/            交互式模拟
-  actime/            会话耗时统计
-  rpg/               实验性 JSON Schema 游戏框架（已弃用，仅保留示例）
-  tools/             预装工具：图表、记忆、JSON 编辑、任务列表、子智能体、生图、上下文占用、追问
-  chatbot/           微信机器人
+  chatbot/           持久对话（微信和其它平台的机器人）
+  context/           主动和被动上下文压缩
+  explorer/          文件管理，文件预览，终端等
+  gm_kit/            适用于角色扮演和RPG的工具和markdown AST处理
+  managers/          附件和MCP工具管理面板
+  log_viewer/        请求日志与计费面板
+  persona_studio/    角色扮演（角色卡 / 世界书 / 预设）
+  rpg/               实验性 JSON Schema 游戏框架
+  statistic/         会话耗时统计
+  thinking_slider/   思考强度滑条
+  tools/             预装工具：图表、记忆、JSON 编辑、任务列表、子智能体、追问
   voiceInput/        录音
   search.js          消息搜索
-  thinking_slider/   思考强度滑条
   其余插件：DM、PresetFastSwitch、remoteControl、configSync、llamaCpp、mermaid、customBackground、session-cache 等
 backend/           可选 Node 后端
   server.js        CLI 入口，解析命令行并创建服务器

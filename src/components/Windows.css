@@ -172,41 +172,46 @@
     to { opacity: 0; transform: scale(0.96); }
 }
 
+@media (pointer: coarse) {
+    .window .win-header {
+        padding: 2px 6px;
+        gap: 4px;
+    }
+}
+
 .window .win-header {
     user-select: none;
     display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 0 6px;
     flex: 0 0 auto;
     background-color: var(--bg);
     border-bottom: 1px solid var(--border);
 
-    & > * {
-        padding: 6px 0;
-    }
-
-    & > .icon:first-child {
-        font-size: 18px;
-        flex: 0 0 auto;
-    }
-
-    & .title {
+    & > .-left {
+        display: flex;
+        align-items: center;
+        min-width: 48px;
         flex: 1 1 auto;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        color: var(--text);
-        font-size: 14px;
-        font-weight: 600;
-        cursor: grab;
-        touch-action: none;
+
+        & > .icon {
+            font-size: 18px;
+            flex: 0 0 auto;
+            padding: 2px 4px;
+        }
+
+        & .title {
+            flex: 1 1 auto;
+            padding: 6px 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: 13px;
+            cursor: grab;
+            touch-action: none;
+        }
     }
 
     & .controls {
         display: flex;
-        gap: 2px;
         flex-shrink: 0;
         align-items: center;
 
@@ -218,6 +223,10 @@
 
         & button {
             padding: 3px;
+        }
+
+        & > button {
+            border-radius: 0;
         }
 
         & .ri-close-line:hover {

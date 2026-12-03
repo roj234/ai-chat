@@ -38,6 +38,8 @@
         border-radius: var(--border-radius-md);
         opacity: 0.6;
         transition: opacity 0.2s ease;
+        overflow: hidden;
+        max-width: 100%;
     }
 
     &.html-preview {
@@ -67,9 +69,11 @@
             display: flex;
             align-items: center;
             gap: 12px;
+            overflow: hidden;
         }
 
         .-tabs {
+            flex-shrink: 0;
             background: var(--chip-bg);
             border: 1px solid var(--border);
             border-radius: 10px;
@@ -119,10 +123,21 @@ code, kbd {
 
 q:before, q:after { content: none; }
 
+p {
+    margin: 0;
+}
+
 .md {
+    contain: layout;
+
     overflow-wrap: break-word;
     hyphens: auto;
     line-height: var(--md-line-height);
+
+    & p {
+        margin-block-start: 1em;
+        margin-block-end: 1em;
+    }
 
     & > :first-child { margin-top: 0; }
     & > :last-child { margin-bottom: 0; }

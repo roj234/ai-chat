@@ -1,6 +1,6 @@
 ---
-name: 'skills-guide'
-description: 'How to write skills'
+name: 'skill-guide'
+description: "Create, structure, and refine reusable agent skills."
 ---
 
 # Skills

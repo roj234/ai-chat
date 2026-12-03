@@ -1,0 +1,53 @@
+<style>
+  .scene {
+    margin: 22px 0;
+    padding: 14px 18px;
+    text-align: center;
+    border-top: 1px solid rgba(160, 150, 130, 0.35);
+    border-bottom: 1px solid rgba(160, 150, 130, 0.35);
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(160, 150, 130, 0.08) 20%,
+      rgba(160, 150, 130, 0.08) 80%,
+      transparent 100%
+    );
+    font-family: "Georgia", "Songti SC", "Noto Serif SC", serif;
+  }
+  .scene-meta {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    opacity: 0.78;
+    margin-bottom: 4px;
+  }
+  .scene-dot {
+    opacity: 0.5;
+  }
+  .scene-loc {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    margin-bottom: 4px;
+  }
+  .scene-desc {
+    font-size: 13px;
+    font-style: italic;
+    opacity: 0.85;
+    line-height: 1.6;
+  }
+  .scene-desc p {
+    margin: 2px 0 0;
+  }
+</style>
+
+<div class="scene">
+  <div class="scene-meta">
+    <span>{{time|未知时间}}</span>
+  </div>
+  <div class="scene-loc">{{location|未命名场景}}</div>
+  <div class="scene-desc" data-widget-content="md"></div>
+</div>

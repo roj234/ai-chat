@@ -247,7 +247,7 @@ const createVCSDialog = (conv) => {
 
 	const commitButton = $computed(() => {
 		const targetOverlay = $state(VCS_BASE_BRANCH);
-		return branches.error ? <pre className="fa-alert row">{branches.error === true ? '不支持Overlay' : prettyError(branches.error)}</pre> :
+		return branches.error ? <pre className="fa-alert row">{branches.error === true || /^NotSupportedError/.test(branches.error) ? '不支持Overlay' : prettyError(branches.error)}</pre> :
 			<div className="row">
 				<button className="btn primary" onClick={async ({target}) => {
 					target.disabled = true;
@@ -340,7 +340,7 @@ const createVCSDialog = (conv) => {
 			{$computed(() => {
 				return branches.error ? null :
 					<div className="row">
-						模型工作层
+						覆盖层
 						<div className="pretty-select down">
 							<button className="my-select" onClick={({target}) => {
 								target.closest(".pretty-select").classList.toggle("open");

@@ -228,7 +228,14 @@ export async function registerFsRoutes(router, allowExec, dataPath) {
 		const safePath = pathFilter(filePath, ctx);
 		const acl = await getACL(ctx.fsRoot, safePath);
 
-		if (!(await fsp.stat(safePath)).isDirectory()) throw new Error("Path is a file, cannot use glob");
+		let stat;
+		try {
+			stat = await fsp.stat(safePath);
+		} catch (e) {
+			if (e.code === 'ENOENT' && filePath.length <= 1) await fsp.mkdir(safePath, { recursive: true });
+			else throw e;
+		}
+		if (stat && !stat.isDirectory()) throw new Error("Cannot use glob on file");
 
 		let prefix = '';
 		let modSince = modifiedSince ? +new Date(modifiedSince) : 0;
@@ -460,7 +467,7 @@ export async function registerFsRoutes(router, allowExec, dataPath) {
 					await fd.truncate(totalSize).catch(() => {});
 				}
 
-				const isOverwrite = start + length === totalSize;
+				const isOverwrite = start + length === totalSize || !isAppend;
 
 				const out = fd.createWriteStream(isAppend ? {
 					start: start ?? stat.size,

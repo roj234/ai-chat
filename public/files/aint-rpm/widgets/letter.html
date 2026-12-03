@@ -1,0 +1,87 @@
+<style>
+  .letter {
+    position: relative;
+    margin: 14px 0;
+    padding: 26px 28px 22px;
+    background: linear-gradient(160deg, #faf3e0 0%, #f2e4c4 100%);
+    color: #3a2b1c;
+    border: 1px solid #d6c29f;
+    border-radius: 3px;
+    box-shadow:
+      0 3px 10px rgba(0, 0, 0, 0.14),
+      inset 0 0 36px rgba(155, 118, 66, 0.14);
+    font-family: "Georgia", "Songti SC", "Noto Serif SC", serif;
+    line-height: 1.8;
+  }
+  .letter::before {
+    content: "";
+    position: absolute;
+    inset: 6px;
+    border: 1px solid rgba(139, 98, 52, 0.22);
+    pointer-events: none;
+  }
+  .letter-to {
+    font-weight: 700;
+    font-size: 1.05em;
+    margin-bottom: 10px;
+    color: #2b1d0e;
+  }
+  .letter-body {
+    font-size: 0.96em;
+    white-space: normal;
+  }
+  .letter-body p {
+    margin: 0.55em 0;
+  }
+  .letter-footer {
+    margin-top: 18px;
+    padding-top: 10px;
+    border-top: 1px dashed rgba(139, 98, 52, 0.3);
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 14px;
+  }
+  .letter-sign {
+    text-align: right;
+    font-size: 0.9em;
+    line-height: 1.45;
+  }
+  .letter-from {
+    font-weight: 700;
+    font-style: italic;
+  }
+  .letter-date {
+    font-size: 0.85em;
+    color: #7a6042;
+  }
+  .letter-seal {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #b8332a, #7d1914);
+    color: #f5d8b5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 13px;
+    box-shadow:
+      inset 0 0 0 2px rgba(245, 216, 181, 0.35),
+      0 2px 5px rgba(0, 0, 0, 0.3);
+    flex-shrink: 0;
+    user-select: none;
+  }
+</style>
+
+<div class="letter">
+  <div class="letter-to">{{to|展信佳：}}</div>
+  <div class="letter-body" data-widget-content="md"></div>
+  <div class="letter-footer">
+    <div class="letter-sign">
+      <div class="letter-from">{{from|匿名}}</div>
+      <div class="letter-date">{{date|}}</div>
+    </div>
+    <div class="letter-seal">{{seal|✉}}</div>
+  </div>
+</div>
