@@ -1,7 +1,7 @@
 import {showToast} from "./components/Layer.js";
 import {config, EVENT_BUS, messages} from "./states.js";
 import {$state, unconscious} from "unconscious";
-import {tokenize} from "unconscious/common/StringTokenizer.js";
+import {tokenize} from "@roj234/shared/strings";
 import {submitUserChatMessage} from "./api-request.js";
 
 /**

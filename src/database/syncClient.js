@@ -43,7 +43,7 @@ import {
 	listConversations,
 	setConversationTitle
 } from "../database.js";
-import {deepEqual, patch} from "unconscious/common/deepEqual.js";
+import {deepEqual, patch} from "@roj234/shared/objects";
 import {decodeMsg} from "@roj234/msgpack";
 import {msgpack_schema} from "/common/wire-compression-schema.js";
 import {highlightJsonLike} from "../markdown/highlight.js";

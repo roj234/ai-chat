@@ -6,7 +6,7 @@ import {createWebFileSystem} from "./WebFSDriver.js";
 import {createConfigFileSystem} from "./ConfigFileSystem.js";
 import {NAMED_VFS} from "./VirtualFileSystem.js";
 import {$computed, $foreach, $forElse, $state, $update, debugSymbol, ONCE_EVENT, unconscious} from "unconscious";
-import {formatSize, immutableObjectMap, prettyTime} from "unconscious/common/Utils.js";
+import {formatSize, prettyTime} from "unconscious/common/Utils.js";
 import {isIDB, kvListDel, kvListGet, kvListGetValues, kvListSet, remoteDBUrl} from "/src/database.js";
 import "./Mounts.css";
 import {
@@ -22,6 +22,7 @@ import {addRemoteFileSystem, BACKEND_SERVER_KVLIST_ID, createRemoteFileSystem} f
 import {Icon_search, Icon_warning} from "/src/components/Icons.jsx";
 import {normalizePath} from "@roj234/shared/path";
 import {SW_GetVFSData, SW_GetVFSInstance, SW_Response} from "/common/sw-protocol.js";
+import {immutableObjectMap} from "@roj234/shared/objects";
 
 /** @type {Map<string, FileSystemDirectoryHandle>} */
 const localFileSystemCache = new Map;

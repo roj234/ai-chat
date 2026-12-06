@@ -6,6 +6,7 @@ import {getProxyAgent} from "../utils/fetch-hook.js";
 import {createJsonStream} from "/common/StreamJsonSerializer.js";
 import {encodeRawMsg} from "@roj234/msgpack";
 import {ProxyResumeManager} from "./api-proxy-resume.js";
+import {HttpError} from "../app.js";
 
 // ============================================================================
 // Module state & limits
@@ -23,7 +24,7 @@ const sessions = new LRUCache(254, {ttlMode: 'access'});
  * @param {number} [status=400]
  * @returns {DOMException & {status: number}}
  */
-const bad = (message, status = 400) => Object.assign(new DOMException(message), {status});
+const bad = (message, status = 400) => new HttpError(status, message);
 
 /**
  * Normalize a thrown value into an error envelope for `ctx.send` or an SSE error frame.
@@ -99,7 +100,7 @@ function convertMessage(m) {
 		if (chunk.id) content.push(chunk);
 	}
 
-	if (m.content != null)
+	if (m.content)
 		content.push({role: m.role, content: convertContentPart(m.content, m.role)});
 
 	if (m.tool_calls) {
@@ -125,9 +126,11 @@ const KNOWN_KEYS = ['messages', 'max_completion_tokens', 'max_tokens', 'logprobs
 export function convertResponsesRequest(body, messages) {
 	if ('n' in body && body.n !== 1) throw bad('n > 1 is not supported');
 
+	let pos = 0;
 	let instructions;
 	if (messages[0].role === 'system') {
-		instructions = messages.shift().content;
+		pos = 1;
+		instructions = messages[0].content;
 	}
 
 	const out = {
@@ -135,7 +138,7 @@ export function convertResponsesRequest(body, messages) {
 		include: ['reasoning.encrypted_content'],
 		...body,
 		instructions,
-		input: messages.map(convertMessage),
+		input: messages.slice(pos).map(convertMessage),
 	};
 	for (const key of KNOWN_KEYS)
 		delete out[key];
@@ -208,9 +211,11 @@ function convertUsage(usage) {
  * @param {AiChatBackend.RouteContext} ctx
  * @returns {Promise<void>}
  */
-export async function responsesProxyHandler(body, target, logPath, ctx, moderationHandlers) {
+export async function responsesProxyHandler(body1, target, logPath, ctx, moderationHandlers) {
 	/** @type {string[]} */
 	let newCached;
+
+	const body = convertResponsesRequest(body1);
 
 	if (target.store != null) body.store = target.store;
 	if (body.stream !== true) throw bad("Non-streaming responses API is not supported yet");
@@ -272,7 +277,7 @@ export async function responsesProxyHandler(body, target, logPath, ctx, moderati
 	 * @param {object} [extra] extra top-level chunk fields (e.g. `usage`).
 	 * @returns {void}
 	 */
-	const send = (delta, extra = {}) => {
+	const emit = (delta, extra = {}) => {
 		if (!pm.req) {
 			extra.resumable = pm.begin(extra.id, target);
 			if (newCached) ctx.res.write(`data: ${JSON.stringify({new_cached: newCached})}\n\n`);
@@ -306,7 +311,7 @@ export async function responsesProxyHandler(body, target, logPath, ctx, moderati
 			switch (eventName) {
 				case 'response.created': {
 					const response = event.response;
-					send({role: 'assistant'}, {
+					emit({role: 'assistant'}, {
 						id: response.id,
 						model: response.model,
 						created: response.created_at,
@@ -323,7 +328,7 @@ export async function responsesProxyHandler(body, target, logPath, ctx, moderati
 					if (item.type === 'function_call') {
 						const index = toolCallIndex++;
 						indices.set(outputIndex, index);
-						send({
+						emit({
 							tool_calls: [{
 								index, id: item.call_id, type: 'function',
 								function: {name: item.name, arguments: ''}
@@ -335,11 +340,11 @@ export async function responsesProxyHandler(body, target, logPath, ctx, moderati
 				}
 				break;
 
-				case 'response.refusal.delta': send({refusal: event.delta}, extra); break;
-				case 'response.output_text.delta':send({content: event.delta}, extra);break;
-				case 'response.function_call_arguments.delta':send({tool_calls: [{index: indices.get(event.output_index), function: {arguments: event.delta}}]}, extra);break;
+				case 'response.refusal.delta': emit({refusal: event.delta}, extra); break;
+				case 'response.output_text.delta':emit({content: event.delta}, extra);break;
+				case 'response.function_call_arguments.delta':emit({tool_calls: [{index: indices.get(event.output_index), function: {arguments: event.delta}}]}, extra);break;
 				case 'response.reasoning_text.delta':
-					send({
+					emit({
 						reasoning_details: [{
 							index: 0, // FIXME
 							id: indices.get(event.output_index),
@@ -351,7 +356,7 @@ export async function responsesProxyHandler(body, target, logPath, ctx, moderati
 
 					break;
 				case 'response.reasoning_summary_text.delta':
-					send({
+					emit({
 						reasoning_details: [{
 							id: indices.get(event.output_index),
 							type: 'reasoning.summary',
@@ -370,7 +375,7 @@ export async function responsesProxyHandler(body, target, logPath, ctx, moderati
 						 if (null == resumable.re)
 							 resumable.re = resumable.now = Date.now();
 
-						 send({
+						 emit({
 							 reasoning_details: [{
 								 id: item.id,
 								 type: 'reasoning.encrypted',

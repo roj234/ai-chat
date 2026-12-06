@@ -330,7 +330,7 @@ export const GLOBAL_SETTINGS = [
 		_group: 'model',
 		id: "canPrefill",
 		name: "助手消息预填充 (Assistant Prefill)",
-		title: "在回复因长度限制等原因中断时继续。\n云端一般不支持思考模型的预填充。",
+		title: "在回复因长度或网络原因中断时继续。\n闭源模型一般不支持。",
 		type: "radio",
 		required: true,
 		choices: {
@@ -344,7 +344,7 @@ export const GLOBAL_SETTINGS = [
 		id: "prefillPath",
 		name: "预填充参数映射",
 		title: "格式：<JSON Pointer>[,启用值] (缺省 true)",
-		pattern: /^[a-z_/]+(,.+)?$/,
+		pattern: /^[a-z_/]+(,.+)?$/i,
 		placeholder: "/prefix",
 		warning: "请输入有效的 JSON Pointer",
 		type: "input",
@@ -370,7 +370,7 @@ export const GLOBAL_SETTINGS = [
 		id: "reasoningTogglePath",
 		name: "推理开关参数映射",
 		title: "格式：<JSON Pointer>,<启用值>,<禁用值>",
-		pattern: /^([a-z_/])+(,[^,]+,[^,]+)?$/,
+		pattern: /^([a-z_/])+(,[^,]+,[^,]+)?$/i,
 		placeholder: "/reasoning/enabled,true,false",
 		warning: "请输入有效的 JSON Pointer",
 		type: "input"
@@ -381,7 +381,7 @@ export const GLOBAL_SETTINGS = [
 		id: "reasoningEffortPath",
 		name: "推理预算参数映射",
 		title: "格式：<JSON Pointer>,<数据类型: i 为整数(tokens) | s 为字符串(级别)>",
-		pattern: /^[a-z_/]+(,[si])?$/,
+		pattern: /^[a-z_/]+(,[si])?$/i,
 		placeholder: "/reasoning_effort,s",
 		warning: "请输入有效的 JSON Pointer",
 		type: "input"
@@ -392,7 +392,7 @@ export const GLOBAL_SETTINGS = [
 		id: "maxTokensPath",
 		name: "最大输出参数映射",
 		title: "格式：<JSON Pointer>",
-		pattern: /^[a-z_/]+$/,
+		pattern: /^[a-z_/]+$/i,
 		placeholder: "/max_tokens",
 		warning: "请输入有效的 JSON Pointer",
 		type: "input",
@@ -402,7 +402,7 @@ export const GLOBAL_SETTINGS = [
 		_tab: "model2",
 		_group: 'model',
 		id: "jsonSupport",
-		name: "结构化JSON输出能力",
+		name: "结构化输出能力",
 		type: "radio",
 		required: true,
 		choices: {
@@ -418,6 +418,7 @@ export const GLOBAL_SETTINGS = [
 		id: "toolChoiceSupport",
 		name: "工具选择能力",
 		type: "radio",
+		inline: true,
 		required: true,
 		choices: {
 			"无": 0,
@@ -429,7 +430,7 @@ export const GLOBAL_SETTINGS = [
 		_tab: "model2",
 		_group: 'model',
 		id: "imageAllowWebp",
-		name: "Webp支持",
+		name: "Webp图片格式",
 		type: "radio",
 		required: true,
 		choices: {
@@ -437,6 +438,21 @@ export const GLOBAL_SETTINGS = [
 			"否": false
 		},
 		default: false
+	},
+	{
+		id: "cacheControl",
+		type: "radio",
+		_tab: "model2",
+		_group: "model",
+		name: "主动缓存写入 (OpenRouter规范)",
+		inline: true,
+		required: true,
+		choices: {
+			"关": null,
+			"5分钟": "5m",
+			"1小时": "1h",
+		},
+		default: null
 	},
 	{
 		_tab: 'model2',

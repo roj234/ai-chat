@@ -47,9 +47,9 @@ export function ThinkBlock({think, message, edit}) {
 		if (!isReactive(think)) {
 			let {content, format} = think;
 			const details = message?.reasoning_details;
-			if (null == content) {
-				if (!details) return;
-				content = extractReasoningTextFromDetails(details);
+			if (!content) {
+				if (!details) content = '*无文本，也许是API返回格式有小问题？*';
+				else content = extractReasoningTextFromDetails(details) || '*无可见文本，但存在加密数据块，点击编辑以查看*';
 			}
 			if (edit && message) {
 				const arr = [];

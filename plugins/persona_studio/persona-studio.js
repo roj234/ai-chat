@@ -29,7 +29,7 @@ import {GLOBAL_SETTINGS} from "/src/settings.js";
 
 import {cloneNamed, downloadFile} from "/src/utils/utils.js";
 import {parseImageMeta} from "/common/imate.js";
-import {DONE, isIDB, kvListDel, kvListGet, kvListGetKeys, kvListSet} from "/src/database.js";
+import {DONE, isIDB, kvListDel, kvListGet, kvListGetKeys, kvListSet, markMessageDirty} from "/src/database.js";
 import {getToolParameters, registerToolset} from "/src/toolset.js";
 import {openModal, showToast} from "/src/components/Layer.js";
 import {Dropdown} from "/src/components/Dropdown.jsx";
@@ -94,11 +94,7 @@ function showOverwriteConfirm(item, typeStr, callback) {
 	}
 }
 
-const storeOptions = {
-	persist: true,
-	// TODO 实现 N-layer deep
-	deep: false
-};
+const storeOptions = {persist: true,};
 
 /**
  *
@@ -122,9 +118,19 @@ function createSchemaEditColumn(typeId, editorConstructor, defaultValue = {}) {
 
 	let handle;
 
-	const doSave = (name) => {
+	const doSave = async (name) => {
 		delete selectedItem._dirty;
-		kvListSet(unconscious(selectedItem), typeId, name).then(() => {
+		let data = unconscious(selectedItem);
+		if (!isIDB) {
+			const cache = await kvListGet(typeId, name).catch(PROMISE_CATCH);
+			if (cache) {
+				for (let key in cache) delete cache[key];
+				Object.assign(cache, data);
+				// 这样就能用上 diff 了（其实不这么做也行，甚至bug还少一点（fail-close），但是流量能省一点是一点）
+				data = cache;
+			}
+		}
+		return kvListSet(data, typeId, name).then(() => {
 			dropdown.setSelection(name);
 		}, e => {
 			selectedItem._dirty = '*';
@@ -150,7 +156,7 @@ function createSchemaEditColumn(typeId, editorConstructor, defaultValue = {}) {
 
 				openModal({
 					type: "input",
-					title: "输入" + typeStr + "名称 【当前：" + selectedItem.name + "】",
+					title: "输入" + typeStr + "名称 【当前："+selectedItem.name+"】",
 					placeholder: "重命名就在这填新名字，否则直接确认",
 					onConfirm(name) {
 						name ||= selectedItem.name;
@@ -238,7 +244,7 @@ function createSchemaEditColumn(typeId, editorConstructor, defaultValue = {}) {
 				}
 
 				showOverwriteConfirm(selectedItem, typeStr, () => kvListGet(typeId, name).then(value => {
-					selectedItem.value = value;
+					selectedItem.value = isIDB ? value : structuredClone(value);
 					delete selectedItem._dirty;
 					$update(selectedItem);
 					dropdown.setSelection(name);
@@ -299,7 +305,7 @@ function createSchemaEditColumn(typeId, editorConstructor, defaultValue = {}) {
 
 //endregion
 
-const [presetBar, presetList, currentPreset] = createSchemaEditColumn("st|preset", _PresetEditor, {
+const [presetBar, presetList, currentPreset, _ignored2, loadPresetList] = createSchemaEditColumn("st|preset", _PresetEditor, {
 	prompts: [
 		{
 			name: "系统提示",
@@ -347,7 +353,7 @@ const [presetBar, presetList, currentPreset] = createSchemaEditColumn("st|preset
 	]
 });
 const [charBar, characterList, currentCharacter, openCharacterEditor, loadCharacterList] = createSchemaEditColumn("st|char", _CharacterEditor);
-const [lorebookBar, lorebookList, currentLorebook] = createSchemaEditColumn("st|lorebook", _LorebookEditor);
+const [lorebookBar, lorebookList, currentLorebook, _ignored1, loadLorebookList] = createSchemaEditColumn("st|lorebook", _LorebookEditor);
 
 export const _viewer_openCharacterEditor = openCharacterEditor;
 export const _viewer_characterList = characterList;
@@ -736,7 +742,7 @@ registerDataImportHandler("image/jpeg", imageLoader);
 //endregion
 //region UI组件
 MessageRoles["st|char"] = {
-	name: "角色卡",
+	name: "角色",
 	preprocess(self, messages, conv) {
 		const {
 			/** @type {AiChat.DnD.MyCharacter} */
@@ -747,7 +753,7 @@ MessageRoles["st|char"] = {
 			preset = unconscious(currentPreset)
 		} = self[INST];
 
-		const lorebookCaches = self[INST].lbCache || (self[INST].lbCache = {});
+		const lorebookCaches = self[INST].lbCache ??= {};
 
 		/** @type {AiChat.DnD.MyLorebookPage[]} */
 		let pages = lorebookCaches.pages, constantPages = lorebookCaches.constant;
@@ -1091,6 +1097,7 @@ MessageRoles["st|greeting"] = {
 				total: greetings.length,
 				callback(choice) {
 					card.content.greeting = choice;
+					markMessageDirty(card);
 					$update(updateMessageUI);
 				}
 			})
@@ -1156,6 +1163,7 @@ const StoryConfigPanel = self => {
 
 	const update = () => {
 		delete self[INST].lbCache;
+		markMessageDirty(self);
 		$update(updateMessageUI);
 	};
 
@@ -1185,6 +1193,8 @@ const StoryConfigPanel = self => {
 		Promise.all(promises).then(update);
 	}, false);
 
+	loadLorebookList();
+	loadPresetList();
 	return <div className={"rp_tags"}>
 		<LorebookList items={lorebookList} selection={selectedLorebooks} />
 		<PresetList items={presetList} selection={selectedPreset} />

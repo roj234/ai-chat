@@ -2,7 +2,7 @@ import "./Windows.css";
 
 import {$computed, $foreach, $state, $update, $watchWithCleanup, appendChild, AS_IS} from 'unconscious';
 import {auxSmallScreen, EVENT_BUS} from "../states.js";
-import {openMenu} from "./Layer.js";
+import {closeMenu, openMenu} from "./Layer.js";
 
 /**
  * @typedef {Object} WindowState
@@ -212,11 +212,13 @@ export const openWindow = ({
 	};
 
 	const startDrag = (e) => {
+		closeMenu();
+
 		const classList = root.classList;
 		if (classList.contains(MAXIMIZED)) {
 			classList.remove(MAXIMIZED);
 
-			maxBtn.className = 'ri-fullscreen-line ghost';
+			maxBtn.className = 'ri-stop-line ghost';
 
 			const wpx = root.offsetWidth;
 			root.style.left = clamp(e.clientX - wpx / 2, 0, innerWidth - wpx) + 'px';
@@ -394,8 +396,8 @@ const mountTaskbar = () => {
 	appendChild(body, <Taskbar/>);
 	appendChild(body, container);
 
-	body.addEventListener('click', ({target}) => {
-		if (target.isConnected && focusedWindow && !target.closest('.MDI') && !target.closest('.taskbar')) {
+	body.addEventListener('pointerdown', ({target}) => {
+		if (target.isConnected && focusedWindow && !target.closest('.MDI,.taskbar')) {
 			focusedWindow.onFocus?.(false);
 			focusedWindow = null;
 			$update(windowList);

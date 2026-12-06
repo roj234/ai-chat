@@ -50,6 +50,7 @@
 		border-radius: 0;
 		border: none;
 		border-top: 1px solid var(--border);
+		max-height: max(300px, 60vh);
 	}
 
 	.chip {

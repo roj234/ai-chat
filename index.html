@@ -153,14 +153,15 @@
 			50% { transform: scaleY(.015) scaleX(0.95); }
 			100% { transform: scaleY(0) scaleX(0); }
 		}
-		@keyframes crtFlash {
-			25% { opacity: 0; }
-			75% { opacity: 1; }
-		}
 
 		@media (prefers-reduced-motion: no-preference) {
 			#loading .cursor {
 				animation: blink 1.1s steps(1) infinite;
+			}
+
+			@keyframes crtFlash {
+				25% { opacity: 0; }
+				75% { opacity: 1; }
 			}
 
 			@keyframes blink {
@@ -222,12 +223,14 @@
         <div class="title-section">
             <div id="t" class="main">
                 启用 JavaScript 以继续
-                <span class="glitch">启用 JavaScript 以继续</span>
+                <span class="glitch" aria-hidden="true">启用 JavaScript 以继续</span>
             </div>
-            <script>
-				t.innerHTML = t.innerHTML.replaceAll("启用 JavaScript 以继续", document.startViewTransition ? "系统加载中" : "你的浏览器版本过低 (&lt; Chrome 111)<br/>我们不对因此导致的任何问题负责");
-            </script>
-            <div class="sub">&nbsp;SYSTEM LOADING<span class="cursor">▮</span></div>
+            <script>{
+				const e = document.currentScript.previousElementSibling, f = document.startViewTransition, t = "启用 JavaScript 以继续", h = e.innerHTML;
+				e.innerHTML = h.replaceAll(t, f ? "AI少女祈祷中" : "你的浏览器版本过低 (&lt; Chrome 111)<br/>我们不对因此导致的任何问题负责");
+				f && setTimeout(() => e.isConnected&&(e.innerHTML = h.replaceAll(t, "AI少女折寿中")), 5000);
+            }</script>
+            <div class="sub">&nbsp;SYSTEM DEVOTING<span class="cursor">▮</span></div>
         </div>
     </div>
 </div>

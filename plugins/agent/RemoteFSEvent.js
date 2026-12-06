@@ -21,7 +21,7 @@ export const processListVersion = $state(0);
 const touchProcessList = () => $update(processListVersion);
 
 /** @type {import("unconscious").Reactive<Record<string, { [EVENTS]: [], runId: string, since: number }>>} */
-const serverStates = $store("eventIds", {}, { persist: true, deep: false });
+const serverStates = $store("eventIds", {}, {persist: true});
 
 const registerEvents = (conv, mnt, fsEvents, isNewListener) => {
 	for (let event of fsEvents) {

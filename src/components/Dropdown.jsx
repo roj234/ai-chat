@@ -115,7 +115,9 @@ export function Dropdown({
 
 onLoad((app) => {
 	app.querySelectorAll(".pretty-select").forEach(el => instances.add(el));
-	addEventListener("click", () => {
-		instances.forEach(el => el.classList.remove("open"));
+	addEventListener("pointerdown", (ev) => {
+		if (ev.target.closest('.menu')) return;
+		const closest = ev.target.closest('.pretty-select.open');
+		instances.forEach(el => el !== closest && el.classList.remove("open"));
 	})
 })

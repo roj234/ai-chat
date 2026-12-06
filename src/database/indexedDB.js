@@ -2,7 +2,7 @@ import {getTextContent} from "../utils/utils.js";
 import {IndexedDBAccess} from "../utils/dbAccess.js";
 import {EVENT_BUS} from "../states.js";
 import {debugSymbol} from "@roj234/shared";
-import {rep} from "unconscious/common/deepEqual.js";
+import {rep} from "@roj234/shared/objects";
 import {ALLOW_META} from "/backend/sync.js";
 
 const [transaction, deleteDatabase] = IndexedDBAccess('AiChat', 11, (event) => {

@@ -5,7 +5,7 @@ import {DI_settings, onLoad} from "/src/hooks.js";
 import {showToast} from "../src/components/Layer.js";
 import {AsyncButton} from "/src/components/AsyncButton.jsx";
 import {GLOBAL_SETTINGS, PRIVATE_CONFIG_KEY} from "/src/settings.js";
-import {deepEqual} from "unconscious/common/deepEqual.js";
+import {deepEqual} from "@roj234/shared/objects";
 
 
 const saveConfig = () => {

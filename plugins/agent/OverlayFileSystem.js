@@ -432,14 +432,14 @@ class OverlayFileSystem extends OverlayDirectoryHandle {
 		async function diff(upHandle, lowHandle, relPath) {
 			if (!lowHandle) { deleted.add(relPath); return; }
 
-			if (upHandle.kind === 'file') {
+			if (upHandle.kind !== lowHandle.kind || upHandle.kind === 'file') {
 				const idx = relPath.lastIndexOf('/');
 				const parent = idx < 0 ? '' : relPath.slice(0, idx);
 				const dest = await resolveDirectory(preimage, parent, CREATE_OPT);
 				await copyEntry(lowHandle, dest, relPath.slice(idx + 1), false);
 			} else {
 				for await (const [name, child] of upHandle) {
-					const lowChild = await lower[child.kind === 'file' ? "getFileHandle" : "getDirectoryHandle"](name).catch(catcher);
+					const lowChild = await lowHandle[child.kind === 'file' ? "getFileHandle" : "getDirectoryHandle"](name).catch(catcher);
 					await diff(child, lowChild, relPath+'/'+name);
 				}
 			}

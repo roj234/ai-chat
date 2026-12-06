@@ -69,19 +69,13 @@ Note: To avoid cache miss, new skills are not loaded automatically, create a new
 	}
 }
 
-const copyFile = (name, toBase, conv) => {
-	return fetch("files/"+name).then((res) => {
-		return res.blob();
-	}).then(blob => {
-		return writeBinary({
-			path: toBase+name,
-			content: blob,
-			ignoreWP: true
-		}, 0, conv);
-	})
-}
+const copyFile = (name, conv) => fetch("skills/"+name).then(res => res.blob()).then(blob => writeBinary({
+	path: '~/skills/'+name,
+	content: blob,
+	ignoreWP: true
+}, 0, conv));
 
-const SKILL_VERSION = "5";
+const SKILL_VERSION = "6";
 const nothing = {};
 
 EVENT_BUS.on('convCacheClear', (conv) => { delete conv[SKILL_INFO]; });
@@ -101,32 +95,18 @@ export async function getSkillCache(conv) {
 				}, 0, conv);
 				if (version < SKILL_VERSION) throw '';
 			} catch {
-				const aintSkills = await glob({
+				const skillList = (await (await fetch('skills.lst')).text()).split('\n');
+				const existedSkills = await glob({
 					path: "~/skills",
 					pattern: "aint-*",
 					json: true
 				}, nothing, conv);
 
-				await Promise.allSettled(aintSkills.map(data => deleteFile({path: "~/skills/"+data[0]}, nothing, conv)));
-
-				const p = Promise.all([
-					copyFile("aint-skills/SKILL.md", "~/skills/", conv),
-					copyFile("aint-agents/SKILL.md", "~/skills/", conv),
-					copyFile("aint-agents/ACL.md", "~/skills/", conv),
-					copyFile("aint-ptc/SKILL.md", "~/skills/", conv),
-					copyFile("aint-wait/SKILL.md", "~/skills/", conv),
-					copyFile("aint-wait/watch-window.js", "~/skills/", conv),
-					copyFile("aint-comfy/SKILL.md", "~/skills/", conv),
-					copyFile("aint-comfy/comfy.d.ts", "~/skills/", conv),
-					copyFile("aint-rpm/SKILL.md", "~/skills/", conv),
-					copyFile("aint-rpm/widgets/clue.html", "~/skills/", conv),
-					copyFile("aint-rpm/widgets/letter.html", "~/skills/", conv),
-					copyFile("aint-rpm/widgets/scene.html", "~/skills/", conv),
-					copyFile("aint-rpm/widgets/terminal.html", "~/skills/", conv),
-					copyFile("aint-chart/SKILL.md", "~/skills/", conv),
+				await Promise.allSettled(existedSkills.map(data => deleteFile({path: "~/skills/"+data[0], ignoreWP: true}, nothing, conv)));
+				await Promise.all([
+					...skillList.map(file => copyFile(file, conv)),
 					EVENT_BUS.post(['initSkills'], conv, writeFile)
 				]);
-				await p;
 				await writeFile({ path: "~/skills/.aint-skill-version", content: SKILL_VERSION, overwrite: true, ignoreWP: true }, nothing, conv);
 			}
 		}

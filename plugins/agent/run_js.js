@@ -13,7 +13,7 @@ import {
 	UNSAFE_TOOL_DENY_MESSAGE_AFK
 } from "/src/toolset.js";
 import {formatSize} from "unconscious/common/Utils.js";
-import {deepEqual} from "unconscious/common/deepEqual.js";
+import {deepEqual} from "@roj234/shared/objects";
 import {HighlightBox} from "/src/components/TextDiff.jsx";
 import {inspect} from "@roj234/util-inspect";
 import {config, EVENT_BUS} from "/src/states.js";
@@ -134,168 +134,23 @@ export const JS_HOST_MODULES = {
  * @type {Record<string, { path?: string, url?: string, description: string, k?: string, alias?: string[] }>}
  */
 export const JS_SANDBOX_MODULES = {
-	'comfy': {
-		path: 'assets/sandbox/comfy.js',
-		description: 'ComfyUI driver',
-		k: "comfy"
-	},
-	'@roj234/stream-json': {
-		path: "assets/sandbox/stream-json.js",
-		description: `Fast Streaming JSON5 Parser
-export {
-  createJsonParser(
-    /**
-     * 解析到新值和字符串片段时的回调函数。
-     * @param path - 当前值所在的路径，元素为键名（字符串）或数组索引（数字）。
-     * @param value - 解析到的值。当 \`isPartial\` 为 true 时，value 为字符串片段内容。
-     * @param isPartial - 是否为部分字符串更新。为 true 时表示 value 仅是字符串的一部分。
-     */
-    onValue: (path: (string | number)[], value: any, isPartial: boolean) => void,
-    options?: {
-      /**
-       * 当解析字符串未完成时，是否回调完整的已解析字符串前缀（prefix），
-       * 还是仅传递新增部分（delta）。
-       * 当 \`isPartial\` 为 false 时，\`value\` 总是完整字符串。
-       */
-      emitDelta?: boolean = false;
-      json5?: boolean = false;
-    }
-  ): {
-    write(chunk: string): void;
-    end(): any;
-  },
-  parseJson5(str: string): any,
-}`,
-		k: "json"
-	},
-	'@roj234/shared/base64': {
-		description: `Ultrafast Streaming Base64 Encoder/Decoder
-export {
-  createBase64Encoder(urlSafe = false, bufferCapacity = 1024): { 
-    encode(input: Uint8Array): Generator<Uint8Array, void>;
-    finish(): Uint8Array;
-  },
-  createBase64Decoder(bufferCapacity = 1024): { 
-    decode(input: string): Generator<Uint8Array, void>;
-    finish(): Uint8Array;
-  },
-  base64Encode(input: Uint8Array | string (utf-8), urlSafe = false, bufferCapacity = 1024): string,
-  base64DecodeToUint8Array = (input: Uint8Array | string, bufferCapacity = 4096): Uint8Array,
-  base64DecodeToString(input: Uint8Array | string, charset = 'utf-8', bufferCapacity = 4096): string
-}`,
-		k: "base64"
-	},
-	'unconscious/common/SHA256.js': {
-		path: "assets/sandbox/SHA256.js",
-		description: `Ultrafast Streaming SHA256 Hasher
-export class SHA256 {
-    update(data: string | Uint8Array): this;
-    digest(format?: 'hex' | 'arraybuffer' = 'arraybuffer'): string | ArrayBuffer;
-    /** alias of digest('hex') */
-    toString(): string;
-    static hash(data: string | Uint8Array, format?: 'hex' | 'arraybuffer' = 'arraybuffer'): string | ArrayBuffer;
-}}`,
-		k: "sha hash"
-	},
-	'unconscious/common/text-diff.js': {
-		path: "assets/sandbox/text-diff.js",
-		description: `Myers diff algorithm.
-export {
-  textDiff(a: string[], b: string[], trimSame = false): {
-    type: 'same' | 'add' | 'del',
-    oldIndex: number | null,
-    newIndex: number | null,
-    text: string
-  }[]
-}`,
-		k: "diff"
-	},
-	'unconscious/common/xml-parser.js': {
-		path: "assets/sandbox/xml-parser.js",
-		description: `Fast Streaming XML Parser.
-export {
-  createXmlParser(
-    handlers: {
-      onOpenTag(qname: string, attrs: Record<string, string>, isSelfClosing: boolean): void;
-      onCloseTag(qname: string): void;
-      onText(text: string): void;
-      onComment?(text: string): void;
-      onCData?(text: string): void;
-      onPI?(target: string, data: string): void;
-      onError?(message: string, chunk: string): void;
-    },
-    options?: {
-      decodeEntities?: boolean = true;
-      html?: boolean = false;
-    }
-  ): {
-    write(chunk: string): void;
-    end(): void;
-  },
-  parseXmlToTree(str: string, options?: {
-    // XML Entities
-    decodeEntities?: boolean = true;
-    html?: boolean = false;
-    includeComments?: boolean = false;
-    // \`<?...?>\` processing-instruction
-    includePI?: boolean = false;
-  }): XmlElement,
-}
-\`\`\`ts
-  type XmlElement = { type: 'element', name: string, attrs: Record<string, string>, children: XmlNode[] };
-  type XmlTextNode = { type: 'text' | 'comment' | 'cdata', content: string; };
-  type XmlPI = { type: 'pi', target: string, data: string; };
-  type XmlNode = XmlElement | XmlTextNode | XmlPI;
-\`\`\``,
-		k: "xml html"
-	},
-	jszip: {
-		path: "assets/sandbox/JSZip.js",
-		description: "JSZip v3 shim\nexport default JSZip;\nexport { crc32(data: Uint8Array): number }",
-		k: "archive zip crc compress decompress"
-	},
-	mathjs: {
-		//url: 'https://unpkg.com/mathjs@15.1.0/lib/browser/math.js',
-		path: "assets/sandbox/math.js",
-		description: "v15.1.0\nexport default math;",
-		k: "math compute matrix vector imagine formula"
-	},
-	papaparse: {
-		path: "assets/sandbox/papaparse.min.cjs",
-		description: "v5.0.2",
-		k: "office csv"
-	},
-	xlsx: {
-		path: "assets/sandbox/xlsx.mini.min.js",
-		description: "v0.20.3 (mini, SheetJS)\nexport default XLSX;\n- XLSX.write 类型可用: [array: ArrayBuffer, buffer: Uint8Array, base64, binary]",
-		k: "office table excel xlsx"
-	},
-	'pdf-lib': {
-		//url: 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js',
-		path: "assets/sandbox/pdf-lib.min.cjs",
-		description: "v1.17.1\nexport { PDFDocument, rgb, StandardFonts, ... }\n- 无法渲染中文，需要自行提供中文字体",
-		k: "office print pdf"
-	},
-	docx: {
-		path: "assets/sandbox/docx.min.mjs",
-		description: "v9.7.1\nexport { Document, Paragraph, Table, ... }",
-		k: "office document docx wps"
-	},
-	lamejs: {
-		//url: 'https://unpkg.com/lamejs@1.2.1/lame.min.js',
-		path: "assets/lame.min.mjs",
-		description: "v1.2.1\nexport { Mp3Encoder, WavHeader }",
-		k: "lame audio encode mp3"
-	},
-	'web-audio-engine': {
-		path: "assets/sandbox/offline-audio-context.js",
-		description: `export { AudioBuffer, AudioParam, OfflineAudioContext, AudioNode, GainNode, OscillatorNode,
-  BiquadFilterNode, DelayNode, ConvolverNode, StereoPannerNode, DynamicsCompressorNode,
-  AnalyserNode, AudioWorkletNode, AudioWorkletProcessor };
-export default OfflineAudioContext;`,
-		k: "audio sound oscillator stereo"
-	},
-
+	'comfy': {path: 'assets/sandbox/comfy.js',},
+	'@roj234/stream-json': {path: "assets/sandbox/stream-json.js",},
+	// This is builtin
+	//'@roj234/shared/base64': {},
+	'unconscious/common/xml-parser.js': {path: "assets/sandbox/xml-parser.js",},
+	'@roj234/msgpack': {path: "assets/sandbox/msgpack.js",},
+	jszip: {path: "assets/sandbox/jszip.js",},
+	//url: 'https://unpkg.com/mathjs@15.1.0/lib/browser/math.js',
+	'decimal.js': {path: "assets/sandbox/decimal.min.cjs"},
+	papaparse: {path: "assets/sandbox/papaparse.min.cjs"},
+	xlsx: {path: "assets/sandbox/xlsx.mini.min.js",},
+	//url: 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js',
+	'pdf-lib': {path: "assets/sandbox/pdf-lib.min.cjs",},
+	docx: {path: "assets/sandbox/docx.min.mjs",},
+	//url: 'https://unpkg.com/lamejs@1.2.1/lame.min.js',
+	lamejs: {path: "assets/lame.min.mjs",},
+	'web-audio-engine': {path: "assets/sandbox/web-audio-engine.js"},
 };
 const aliases = new Set(Object.values(JS_SANDBOX_MODULES).map(k => k.alias).filter(Boolean).flat());
 
@@ -533,7 +388,7 @@ export const RunJS = {
 				const url = ESM_CDN + path;
 
 				if (!permissions?.includes('unsafe-eval'))
-					throwDOMException("Failed to fetch module "+inspect(url)+": Requires 'unsafe-eval' permission.");
+					throwDOMException("Need 'unsafe-eval' permission to use arbitrary npm packages (if it is)");
 
 				return `export * from ${JSON.stringify(url)};\nexport {default} from ${JSON.stringify(url)};`;
 			})
@@ -661,53 +516,5 @@ export const RunJS = {
 		const ptc = ctx.delegatedCalls;
 		if (!ptc) return;
 		undoToolCalls(conv, [ptc], 0);
-	}
-};
-
-/**
- * @type {AiChat.FunctionTool}
- */
-export const SearchModules = {
-	name: "SearchModules",
-	description: `Find RunJS modules. (archive, office, audio, xml, etc.). Search candidates before say no.`,
-	parameters: {
-		type: "object",
-		properties: {
-			keywords: {
-				type: "string",
-				description: "space seperated keywords"
-			},
-			limit: {
-				type: "integer",
-				default: 20,
-			}
-		}
-	},
-	title(tc, ctx) {
-		const args = getToolParameters(ctx, tc);
-		let label = '查询模块';
-		if (args.keywords) label += ' '+args.keywords;
-		return label;
-	},
-
-	async script({ keywords = '', limit = 20 }, response, conv) {
-		const kws = keywords.toLowerCase().split(' ');
-		const keys = [];
-		const entries = Object.entries(JS_SANDBOX_MODULES);
-		for (const [key, { k, description }] of entries) {
-			if (!kws.length || kws.some(filter => key.includes(filter) || k.includes(filter))) {
-				keys.push(key+": "+description);
-				if (keys.length >= limit) break;
-			}
-		}
-
-		if (!keys.length) return `No module found.
-Try directly import npm packages:
-  import z from "zod@3";  import "lodash/merge";  import {x} from "@scope/pkg";
-Remote imports need permissions: ["unsafe-eval"].`;
-
-		return `Found ${keys.length} modules.
----
-`+keys.join("\n\n");
 	}
 };

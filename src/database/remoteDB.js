@@ -8,7 +8,7 @@ import {base64Encode} from "@roj234/shared/base64";
 import {connectBestServer, prettyError} from "../utils/utils.js";
 import {$store, $update, AS_IS, debugSymbol, unconscious} from "unconscious";
 import {openModal, showToast} from "../components/Layer.js";
-import {delta, patch, rep} from "unconscious/common/deepEqual.js";
+import {delta, patch, rep} from "@roj234/shared/objects";
 import {PROTOCOL_VERSION} from "/backend/sync.js";
 import {
 	DIFF_SNAPSHOT,
@@ -25,7 +25,7 @@ import {isLanAddress} from "/common/isLanAddress.js";
 
 let clientId;
 
-const messageQueue = $store("mq", [], { persist: true, deep: false,
+const messageQueue = $store("mq", [], { persist: true,
 	ser(o) {
 		return o.length ? JSON.stringify(o) : undefined;
 	},
@@ -394,8 +394,8 @@ const doKvListSet = async (value, type, name) => {
 		...diff
 	}).then(() => {
 		value[DIFF_SNAPSHOT] = prev ? patch(prev, structuredClone(diff)) : structuredClone(value);
-		EVENT_BUS.post(['kvs', type, 'set'], name, rep(value.meta));
 		kvsCache.set(cacheKey, value);
+		EVENT_BUS.post(['kvs', type, 'set'], name, rep(value.meta));
 	}, (e) => {
 		if (e === 'data integrity error') {
 			delete value[DIFF_SNAPSHOT];

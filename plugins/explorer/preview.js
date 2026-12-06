@@ -3,7 +3,7 @@ import {readAsString} from "/common/chardet.js";
 import {closeWindow, openWindow} from "/src/components/Windows.jsx";
 import {AudioPlayer} from "./AudioPlayer.jsx";
 import {showToast} from "/src/components/Layer.js";
-import {formatDate, formatSize, immutableObjectMap} from "unconscious/common/Utils.js";
+import {formatDate, formatSize} from "unconscious/common/Utils.js";
 import {renderMarkdownToElement} from "/src/markdown/markdown.js";
 import {callFileSystemFunc, FS_SOURCE, resolveVirtualUrl, vfsIdentity} from "../agent/index.js";
 import {openFileBrowser} from "./Explorer.jsx";
@@ -15,6 +15,7 @@ import {HighlightBox} from "/src/components/TextDiff.jsx";
 import {createMarkdownViewer} from "./MarkdownViewer.js";
 import {createImageViewer} from "./ImageViewer.jsx";
 import {$state} from "unconscious";
+import {immutableObjectMap} from "@roj234/shared/objects";
 
 /**
  * @typedef {{ name: string, path: string, size: number, mtime?: number }} DownloadJob

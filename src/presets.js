@@ -2,7 +2,7 @@ import {DI_settings, onLoad} from "./hooks.js";
 import {kvListDel, kvListGet, kvListGetKeys, kvListSet, resolveDBRelativeURL, updateConversation} from "./database.js";
 import {$asyncState, $computed, $state, $update, debugSymbol, unconscious} from "unconscious";
 import {cloneNamed, prettyError} from "./utils/utils.js";
-import {deepEqual} from "unconscious/common/deepEqual.js";
+import {deepEqual} from "@roj234/shared/objects";
 import {jsonFetch} from "/common/fetch-utils.js";
 import {config, CONFIG_VERSION, EVENT_BUS, LOCKED, selectedConversation} from "./states.js";
 import {throttledPromiseLast} from "/common/pure-utils.js";

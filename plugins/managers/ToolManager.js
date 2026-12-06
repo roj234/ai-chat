@@ -82,7 +82,7 @@ function createList() {
 					let changed = false;
 					for (const item of mods) {
 						for (const key of modules) {
-							if (toolset[item].depend?.includes(key)) {
+							if (toolset[item]?.depend?.includes(key)) {
 								changed = true;
 								mods.delete(item);
 								modules.push(item);
@@ -257,10 +257,13 @@ async function addOrEditMCPServer(existed, existedIdx) {
 		confirmMessage: existed ? "保存" : "添加",
 
 		async onConfirm(state) {
+			const obj = unconscious(state);
+
 			if (state.url !== prevUrl || state.key !== prevKey) {
 				const client = new MCPClient(state.url, {key: state.key});
 				try {
 					await client.connect();
+					obj.mode = client.mode;
 				} catch (e) {
 					showToast("连接失败:\n" + prettyError(e), 'error');
 					return false;
@@ -269,7 +272,6 @@ async function addOrEditMCPServer(existed, existedIdx) {
 				}
 			}
 
-			const obj = unconscious(state);
 			for (const key in obj) {
 				if (!obj[key]) delete obj[key];
 			}

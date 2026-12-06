@@ -5,12 +5,11 @@ import "./SettingDialog.css";
 import {ITEM_KEY} from "unconscious/common/VirtualList.js";
 import {openWindow} from "./Windows.jsx";
 import Filter from "unconscious/common/components/Filter.jsx";
-import {immutableObjectMap} from "unconscious/common/Utils.js";
 import {isIDB, kvListGet, kvListSet} from "../database.js";
 import {AsyncButton} from "./AsyncButton.jsx";
 import {config, CONFIG_VERSION, LOCKED} from "../states.js";
 import {getProviderId, PRESET_KVS_ID, presets, PromptDropdown, ProviderDropdown} from "../presets.js";
-import {deepEqual} from "unconscious/common/deepEqual.js";
+import {deepEqual, immutableObjectMap} from "@roj234/shared/objects";
 
 let currentTab = $state("general");
 /**
@@ -42,9 +41,9 @@ export const createTab = (id, name, icon, elements) => {
 };
 
 const NEW_PROVIDER_TAB = immutableObjectMap({
-	"model": "基础参数",
-	"sampling": "采样参数",
-	"model2": "高级配置",
+	model: "基础参数",
+	sampling: "采样参数",
+	model2: "高级配置",
 });
 
 createTab("general", "通用", "ri-settings-3-line");

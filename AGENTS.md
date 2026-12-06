@@ -3,11 +3,9 @@
 **Aint** 是一个纯 Web 的多用途 AI 前端：Chat / Agent / 角色扮演（RP）等多功能合一的单体应用。
 
 - 前端只需要浏览器（Chrome 118+，Firefox 支持有限），无需 Docker、编译或 node_modules 即可使用。
-- 后端可选（Node）：数据库、文件服务、命令执行、WebSocket 多端同步、API 代理等；不启用后端时使用 IndexedDB + OPFS + 浏览器内 JS 沙箱。
-- 构建工具是 `@roj234/ie`（类 Vite，读取 `vite.config.js` / `vite.app.config.js`）。
-- UI 基于 `unconscious`（无 VDOM 响应式框架，JSX + `$state` 等原语）。
-- 纯 ESM，`.js` 使用 JSDoc 提供类型；新增独立组件优先 TypeScript。
-- 这是一个 Monorepo（至少作者这么开发的），`node_modules` 在上级目录，建议项目布局见 `.github/workflows/build.yml`
+- Node 后端可选：数据库、文件服务、命令执行、WebSocket 多端同步、API 代理等；不启用后端时使用 IndexedDB + OPFS + 浏览器内 JS 沙箱。
+- 构建工具兼容 Vite，读取 `vite.config.js` / `vite.app.config.js`。
+- 这是一个 Monorepo，`node_modules` 在上级目录
 
 ## 目录结构
 
@@ -43,14 +41,13 @@ plugins/           前端插件（按需 import）
   chatbot/           持久对话（微信和其它平台的机器人）
   context/           主动和被动上下文压缩
   explorer/          文件管理，文件预览，终端等
-  gm_kit/            适用于角色扮演和RPG的工具和markdown AST处理
+  gm_kit/            适用于角色扮演和RPG的工具、自定义元素和markdown格式，以及JSON Schema输出
   managers/          附件和MCP工具管理面板
   log_viewer/        请求日志与计费面板
   persona_studio/    角色扮演（角色卡 / 世界书 / 预设）
-  rpg/               实验性 JSON Schema 游戏框架
   statistic/         会话耗时统计
   thinking_slider/   思考强度滑条
-  tools/             预装工具：图表、记忆、JSON 编辑、任务列表、子智能体、追问
+  tools/             预装工具：记忆、JSON 编辑、任务列表、子智能体、追问
   voiceInput/        录音
   search.js          消息搜索
   其余插件：DM、PresetFastSwitch、remoteControl、configSync、llamaCpp、mermaid、customBackground、session-cache 等
@@ -68,12 +65,14 @@ backend/           可选 Node 后端
   config.default.js 配置模板
   types.d.ts       AiChatBackend.* 类型
 public/
-  assets/          打包的沙盒第三方库（docx、pptxgenjs等）
+  assets/          内置的沙盒第三方库
   documents/       文档
-  files/           内置技能与记忆模板（初始化时复制）
-misc/              launch.sh/bat、安卓配置、Chrome 扩展、PWA 配置、hljs 裁剪与语言分组脚本
+  skills/          内置技能
+  memory/          记忆模板
+  *.lst            技能和记忆文件列表（构建时自动生成）
+misc/              launch.sh/bat、安卓配置、Chrome 扩展、PWA 配置等
 vendor/            打包的部分第三方库（如被修改的 highlight.js）
-test/              测试（浏览器中手动运行）
+test/              测试
 ```
 
 类型定义：`src/aichat.d.ts`（`AiChat.*`）、`src/openai.d.ts`（`OpenAI.*`）、`backend/types.d.ts`（`AiChatBackend.*`）是全局环境类型，新增数据结构时同步更新。
@@ -81,73 +80,38 @@ test/              测试（浏览器中手动运行）
 ## 开发与构建命令
 
 ```bash
-npm run dev          # ie dev：前端开发服务器（默认 5173）+ /api 中间件，数据目录 ./data
+npm run dev
 npm run build
-npm run preview
 ```
 
-- `postinstall` 会运行 `misc/prune-hljs.mjs` 裁剪 `highlight.js`。
-- 后端配置往 `backend/config.default.js` 加，之后覆盖 `backend/config.js`。
+### 全局常量
 
-### 构建期注入的全局常量（`define`）
-
-`APP_NAME`、`APP_VERSION`、`DB_MODE`、`IS_ANDROID_BUILD`、`BUILD_NUMBER`，源码里直接当全局变量使用。
-`DB_MODE` 源码支持 `local` / `remote` / `mixed`，默认注入 `mixed`。
-
-顶层页面入口（`rollupOptions.input`）：
-
-- `vite.config.js`：`index.html`（`main`）、`sw.js`
-- `vite.app.config.js`：`index.html`（`main`）、`sw.js`
-
-历史独立页（`log_viewer.html`、`docs.html`、`markdown.html`）已移除，日志/文档改为 `plugins/log_viewer/`、`plugins/document_viewer.js` 的应用内面板；`test.html` 是开发用测试页，不进构建。
-
-新增顶层页面时，两个配置都要登记（安卓版不需要的除外）。
+`APP_NAME`、`APP_VERSION`、`DB_MODE`(remote/local/mixed)、`IS_ANDROID_BUILD`、`BUILD_NUMBER`，直接当全局变量使用。
+通常只用得到 `IS_ANDROID_BUILD`  
+运行时数据库类型通过 `database.js` 导出的 `isIDB` 布尔变量确定  
+运行时设备类型（是否支持触摸等）通过 `states.js` 导出的 aux* 变量确定
 
 ## 代码风格与约定
 
-- 纯 ESM；`.js` 通过 **JSDoc 注释**提供类型（`@type`、`@param`、`@returns`）。
-- 新的独立组件优先用 TypeScript（构建时 Babel 转译）。
-- 前端 UI 使用 unconscious 的 JSX 与响应式原语：`$state` / `$computed` / `$derived` / `$watch` / `$store` / `$asyncState` / `unconscious(...)`。
-- 跨目录导入使用根路径别名（`/src/...`、`/plugins/...`、`/common/...`、`/vendor/...`）；同目录可用 `./`。避免 `../../`。
+- 当前状态：纯 ESM，`.js` 通过 **JSDoc 注释**提供类型（`@type`、`@param`、`@returns`）。
+- 新独立代码优先用兼容 type-strip 的 TypeScript。
+- 前端使用 unconscious 的 JSX 与响应式原语：`$state` / `$computed` / `$derived` / `$watch` / `$store` / `$asyncState` / `unconscious(...)`。
 - 文件一律 LF/UTF8；`*.bat` / `*.cmd` / `*.ps1` 使用 CRLF/GBK
 
-## 常见改动入口
+## 引用
 
-| 想改什么 | 去哪 |
-|----------|------|
-| 系统提示词 / 设置项 | `src/settings.js`（`GLOBAL_SETTINGS`、`defaultSystemPrompt`） |
-| `/` 指令 | `src/commands.js` 的 `COMMAND_REGISTRY` |
-| 前端工具 | 调用 `registerToolset(name, description, toolDefs, options)`（`src/toolset.js`），类型定义 `AiChat.FunctionToolImpl` |
-| 技能系统 / AGENTS.md 注入 | `plugins/agent/skills.js`、`plugins/agent/agents-md.js` |
-| 前端插件 | 在 `plugins/<name>/` 新建，并在 `plugins/PluginRegistry.js` import |
-| 后端 API | `backend/createApp.js` 装配 + `backend/routes/*.js` |
-| 后端插件 | `backend/plugins/<name>/main.js`，default export 接收 `(router, workspace)`，并在 `config.js` 的 `PLUGINS` 里登记 |
-| 数据库 / 同步 | `src/database.js`、`src/database/*`、`backend/sync*.js` |
-
-其他约定：
-
-- 新增前端沙箱模块见 `common/build-sandbox-modules.js`。
-- 安卓构建使用 `vendor/jsBridge.js` 提供的原生桥。
-- MDI 多窗口用 `src/components/Windows.jsx`。
+- 新增前端沙箱模块需要同时修改 `common/build-sandbox-modules.js`。
+- 后端配置往 `backend/config.default.js` 加，之后覆盖 `backend/config.js`。
+- 用 `src/components/Windows.jsx` 中的 `openWindow` 打开 MDI 窗口。
+- 用 `src/components/Layer.js` 中的 `openMenu` `openModal` `showToast` 函数打开右键菜单、弹窗或提示条。
 
 ## 测试与验证
 
-- **前端没有 headless 测试**：`test/index.js` 是浏览器测试运行器，用 `npm run dev` 打开 `test.html` 点“开始测试”。
-- 新增用例写在 `test/` 下，并 `import` 进 `test/tests.js`。
-- 改动构建相关代码后至少跑一次 `npm run build`；涉及后端时在 `dist/` 下用 `node server.js --static dist.brip` 起服务验证。
+- 纯逻辑功能创建 `test/*.node.test.js` 并用 `npn run test` 进行 headless 测试
+- 依赖UI的功能创建 `test/*.test.js` 并在 `test/tests.js` 中 import，这些测试需要 `npm run dev` 并浏览器打开 `test.html`
 
 ## 文档
 
-| 文档 | 内容 |
-|------|------|
-| [使用指南](public/documents/usage.md) | 命令、界面、设置、多模态输入 |
-| [构建与部署](public/documents/build.md) | 开发、生产构建、CORS 解决方案 |
-| [Agent 与文件系统](public/documents/agent-filesystem.md) | 完全编辑模式、文件访问、安全建议 |
-| [高级功能](public/documents/advanced-features.md) | AntiSlop、对话分支、角色扮演基础、思考模式 |
-| [RPG 管线](public/documents/rpg-pipeline.md) | 约束采样、流式 JSON 解析 |
-| [插件开发](public/documents/plugin-development.md) | 工具注册、命令、后端插件 |
-| [API 参考](public/documents/api-reference.md) | LLM 中转站、批量请求、WebSocket 同步 |
-| [ReactiveJSON](public/documents/ReactiveJSON.md) | 响应式 JSON 开发指南 |
-| [设计哲学](public/documents/philosophy.md) | 设计理念 |
-| [路线图](public/documents/roadmap.md) | 已知问题和计划中的功能 |
-| [TTS & 生图](public/documents/tts.md) | 端点配置与 API 规范 |
+见 public/skills/aint-usage/references/
+- 改动环境变量、命令行参数、或后端的 API Proxy 需要修改 `public/skills/aint-usage/references/deploy-and-proxy.md`
+- 改动 file-service 或数据库 API 需要修改 `public/skills/aint-usage/references/backend-api.md`

@@ -2,7 +2,7 @@ import {getToolParameters, prefixTitle, registerToolset, toolset} from "/src/too
 import {messages, selectedConversation, updateMessageUI} from "/src/states.js";
 import {$update, debugSymbol, unconscious} from "unconscious";
 import {callFileSystemFunc, createFileSystem, fileAccess, FS_INSTANCE, smartCopyMove,} from "./Mounts.js";
-import {RunJS, SearchModules} from "./run_js.js";
+import {RunJS} from "./run_js.js";
 import {errorBlock} from "/src/utils/utils.js";
 import {InspectImage} from "./inspect_image.js";
 import {COMMAND_REGISTRY} from "/src/commands.js";
@@ -543,7 +543,7 @@ const filesystemPrompt = `<file-editing>
 - Link artifacts with Markdown so the user can view or download it, image hyperlinks can also be used.
 </file-editing>`;
 
-const shellFallbackTools = [RunJS, SearchModules];
+const shellFallbackTools = [RunJS];
 
 // 隐藏工具集，仅用于注册所有动态加载的工具
 registerToolset(

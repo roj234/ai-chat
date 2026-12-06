@@ -6,7 +6,7 @@ import {
 	decompressMessage,
 	deserializeRow
 } from "../utils/compression.js";
-import {patch} from "unconscious/common/deepEqual.js";
+import {patch} from "@roj234/shared/objects";
 
 /**
  * @param {Record<string, function(body: any, ctx: Partial<AiChatBackend.RouteContext>): any>} batcher

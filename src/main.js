@@ -539,14 +539,13 @@ addEventListener("load", () => {
 		// 从数据库拉取数据
 		initApp(settings, onNetworkError);
 	});
-});
+}, ONCE_EVENT);
 
 if (import.meta.env.DEV) {
-	addEventListener("unhandledrejection", e => {
-		e.promise.catch(e => {
-			if (typeof e === 'string') return;
-			showToast("未捕获的异常\n"+prettyError(e), 'error', 30000);
-		})
+	addEventListener("unhandledrejection", ev => {
+		const e = ev.reason;
+		if (typeof e === 'string') return;
+		showToast("未捕获的异常\n"+prettyError(e), 'error', 30000);
 	});
 	if (location.pathname !== '/')
 		location.pathname = "/";

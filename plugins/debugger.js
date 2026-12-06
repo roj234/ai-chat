@@ -87,3 +87,20 @@ EVENT_BUS.on(['getMenu', 'dev'], items => {
 		{ icon: "ri-code-s-slash-line", label: "控制台", act: F12 }
 	);
 })
+
+addEventListener("unhandledrejection", ev => {
+	const e = ev.reason;
+	console.error('Uncaught '+e.name+" (in Promise)", e);
+});
+
+addEventListener("error", ev => {
+	const t = ev.target;
+
+	if (t && t !== window && t.tagName) {
+		console.error((t.src || t.href || 'resource')+" in "+(t.outerHTML || t.tagName).slice(0, 300)+" load failure");
+		return;
+	}
+
+	const err = ev.error;
+	console.error('Uncaught '+ev.message+' (in '+ev.filename+':'+ev.lineno+':'+ev.colno+')', err);
+}, true);

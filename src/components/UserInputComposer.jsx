@@ -278,7 +278,7 @@ export const createUserInputComposer = (scroller) => {
 			}
 
 			if (EVENT_BUS.has('getSkill')) {
-				for (const match of text.matchAll(/(?<=^|\s)\$(\S+)(?:\s|$)/g)) {
+				for (const match of text.matchAll(/(?<=^|\s)\$([a-zA-Z][a-zA-Z0-9_-]+)(?:\s|$)/g)) {
 					const skillData = await EVENT_BUS.post(['getSkill', match[1]], conv);
 					const data = skillData[0];
 					if (data) toAdd.push({ role: USER_PROMPT_ROLE, label: '技能 '+match[1], prompt: data, time: Date.now() });

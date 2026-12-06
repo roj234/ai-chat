@@ -9,7 +9,7 @@ import {
 	updateConversationListUI,
 	VID_DATABASE_PROMISE
 } from "./states.js";
-import {deepEqual, delta, patch} from "unconscious/common/deepEqual.js";
+import {deepEqual, delta, patch} from "@roj234/shared/objects";
 import {cloneNamed, prettyError} from "./utils/utils.js";
 import * as idb from "./database/indexedDB.js";
 import * as remote from "./database/remoteDB.js";

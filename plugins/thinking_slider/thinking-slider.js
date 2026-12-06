@@ -416,7 +416,7 @@ onLoad(() => {
 			markCombinedPresetDirty(conv);
 			updateConversation(conv);
 		} else {
-			if (unconscious(isBudget)) config.reasoningBudget = value;
+			if (unconscious(localIsBudget)) config.reasoningBudget = value;
 			else config.reasoningEffort = value;
 			DI_settings.sync(false, true);
 		}

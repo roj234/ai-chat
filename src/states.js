@@ -58,7 +58,7 @@ export const inputText = $state("");
 export const config = $store("config", {
 	modalities: [],
 	allowHTMLTags: ["basic"],
-}, {persist: true, deep: false});
+}, {persist: true});
 
 /**
  * @type {import("unconscious").Reactive<AiChat.Message[]>}

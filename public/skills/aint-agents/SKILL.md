@@ -122,7 +122,7 @@ type Mount = {
 | `.ignore` 排除 | ✓ | ✓ | ✓ | ✓ |
 | OverlayFS | ✗ | ✗ | ✓ | ✓ |
 
-[ACL 语法参考](./ACL.md)；ACL 文件不存在或为空时不设限制。
+[ACL 语法参考](ACL.md)；ACL 文件不存在或为空时不设限制。
 
 ## 工具配置建议
 

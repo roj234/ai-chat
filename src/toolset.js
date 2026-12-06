@@ -450,7 +450,7 @@ export const registerToolset = (name, description, toolDefs, {
  * @param {string} mcpDescription
  * @param {Object} options
  */
-export const addMCPServer = (mcpBaseUrl, mcpName, mcpDescription = "External tools (MCP Server).", options) => {
+export const addMCPServer = (mcpBaseUrl, mcpName, mcpDescription = "", options) => {
 	const client = new MCPClient(mcpBaseUrl, options);
 	const mcpToolGroup = /*"MCP_"+*/mcpName;
 	const registryPrefix = 'MCP:'+mcpToolGroup+":";
@@ -493,7 +493,8 @@ export const addMCPServer = (mcpBaseUrl, mcpName, mcpDescription = "External too
 
 						const content = result.content;
 						response.content = content.length === 1 && content[0].type === 'text' ? content[0].text : content;
-					}
+					},
+					undo: annotations?.idempotentHint ? () => {} : undefined
 				};
 				return registryName;
 			}));

@@ -1526,7 +1526,7 @@ export const createExplorerWidget = (fs, cwd) => {
 		if (isDir) {
 			icon = <span className="ico ri-folder-fill" />;
 		} else {
-			if (showThumb && IMAGE_EXT.test(e.name)) {
+			if (showThumb && IMAGE_EXT.test(e.name) && !/\.svg$/i.test(e.name)) {
 				icon = <span className="ico">{createThumbImage(fs, e/*, 64*/)}</span>;
 			} else {
 				const iconClass = iconClassOf(extOf(e.name));

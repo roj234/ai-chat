@@ -9,7 +9,7 @@ import {openWindow} from "/src/components/Windows.jsx";
 import {Icon_search} from "/src/components/Icons.jsx";
 
 import "./BlobManager.css";
-import {deepEqual} from "unconscious/common/deepEqual.js";
+import {deepEqual} from "@roj234/shared/objects";
 
 const pageSize = $state(50);
 

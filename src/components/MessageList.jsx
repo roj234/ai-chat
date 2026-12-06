@@ -431,6 +431,7 @@ const chunkGather = (message, chunks, index, messages, __isPTC) => {
 			case 'prompt_error': error = `系统提示词构造失败\n`+error.message; break;
 			case 'context_limit': error = `达到上下文限制\n`+error.usage+'/'+error.limit; break;
 			case 'turn_limit': error = `达到最大轮数限制\n`+error.limit; break;
+			case 'cache_expired': error = '消息引用失效\n您的消息数组长度可能超过后端缓存限制，或后端并发对话数量过多\n您可在供应商配置中关闭【消息引用】或等待负载降低'; break;
 		}
 	}
 	if (error) {
@@ -1148,7 +1149,7 @@ export function MessageList({messages, navBar }) {
 					})
 				}});
 
-				openMenu(ev, vl.dom, items, true);
+				openMenu(ev, vl.dom.parentElement.parentElement, items, true);
 			}
 		}
 	};
@@ -1164,8 +1165,12 @@ export function MessageList({messages, navBar }) {
 
 		const buttonDiv = <div className="btn-line"><span className="buttons" style="display:none" ref={buttons}></span></div>;
 		const div = <div onMouseEnter={() => {
+			if (hoverElement === div) return;
 			if (hoverElement) {
-				findButtonContainer(hoverElement).style.display = "none";
+				const buttonContainer = findButtonContainer(hoverElement);
+				buttonContainer.style.display = "none";
+				// 删除所有子元素，这样右键菜单才能正确关闭
+				buttonContainer.replaceChildren();
 			}
 			hoverElement = div;
 			updateButtons(item, buttons);

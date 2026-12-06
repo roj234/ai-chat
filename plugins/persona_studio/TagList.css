@@ -50,7 +50,8 @@
         & > label {
             display: flex;
             align-items: center;
-            padding: 8px 12px;
+            padding: 0 12px;
+            height: 30px;
             cursor: pointer;
             font-size: 14px;
             gap: 8px;

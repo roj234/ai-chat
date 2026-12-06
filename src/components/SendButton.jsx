@@ -13,9 +13,9 @@ import {getToolInteractiveLevel, TOOL_IS_RUNNING} from "../toolset.js";
 import "./ContextUsage.css";
 import {getContextStrokeColor} from "./contextColor.ts";
 import {DI, DID_SEND_BUTTON} from "../hooks.js";
-import {immutableObjectMap} from "unconscious/common/Utils.js";
 import {cannotInsertAfter} from "../inject-message.js";
 import {currentCombinedConfig} from "../presets.js";
+import {immutableObjectMap} from "@roj234/shared/objects";
 
 const x = ["发送", "中止", "继续", "重试", "执行工具", "取消中"];
 const y = ["ri-send-plane-fill", "ri-square-fill", "ri-play-large-fill", "ri-loop-right-line", "ri-function-ai-line", "ri-square-fill spin"];

@@ -19,7 +19,7 @@ import {$store} from "unconscious";
  *     info: UpdateInfo
  * }>}
  */
-const updateInfo = $store("update", {}, {persist: true, deep: false});
+const updateInfo = $store("update", {}, {persist: true});
 
 /**
  *

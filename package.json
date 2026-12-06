@@ -1,7 +1,7 @@
 {
 	"name": "ai-chat",
 	"private": true,
-	"version": "5.0.0",
+	"version": "5.1.0",
 	"type": "module",
 	"scripts": {
 		"dev": "ie dev",
@@ -27,6 +27,8 @@
 		"@roj234/msgpack": "^2.0.0",
 		"@roj234/stream-json": "^1.0.0",
 		"@roj234/expresso": "^2.0.0",
+		"@roj234/svg-charts": "^1.0.0",
+		"@roj234/vudom": "^0.1.0",
 
 		"katex": "^0.19.0",
 		"driver.js": "^1.4.0",

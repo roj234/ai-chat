@@ -5,7 +5,7 @@ import {
 	decompressorKVS,
 	deserializeRow
 } from "../utils/compression.js";
-import {patch} from "unconscious/common/deepEqual.js";
+import {patch} from "@roj234/shared/objects";
 import {ALLOW_META} from "../sync.js";
 
 /**

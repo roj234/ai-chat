@@ -153,8 +153,13 @@ export const openModal = ({
 /** @type {HTMLElement} */
 let currentMenu, scrollContainer_, prevFocus;
 
+const menuIO = new IntersectionObserver((entries) => {
+	const ent = entries.at(-1);
+	if (!ent.isIntersecting && !ent.target.isConnected) closeMenu();
+})
+
 /** @param {MouseEvent} ev */
-const onMouseDown = ev => {
+const onPointerDown = ev => {
 	const target = ev.target;
 	if (currentMenu && (!currentMenu.contains(target) || (auxMainlyTouch && currentMenu === target))) closeMenu();
 };
@@ -167,12 +172,15 @@ export const closeMenu = () => {
 	if (!currentMenu) return;
 	currentMenu.remove();
 	currentMenu = null;
-	document.removeEventListener('mousedown', onMouseDown);
+	document.removeEventListener('pointerdown', onPointerDown);
 	document.removeEventListener('keydown', onKeyDown);
 	scrollContainer_.removeEventListener('scroll', closeMenu);
 	scrollContainer_ = null;
-	prevFocus?.focus();
-	prevFocus = null;
+	if (prevFocus) {
+		menuIO.unobserve(prevFocus);
+		prevFocus.focus();
+		prevFocus = null;
+	}
 };
 
 /**
@@ -228,10 +236,11 @@ export function openMenu(ev, scrollContainer, items, maybeShelve) {
 	el.style.left = Math.min(x, innerWidth - r.width - 8) + 'px';
 	el.style.top = Math.min(y, innerHeight - r.height - 8) + 'px';
 	currentMenu = el;
-	document.addEventListener('mousedown', onMouseDown);
+	document.addEventListener('pointerdown', onPointerDown);
 	document.addEventListener('keydown', onKeyDown);
 	scrollContainer.addEventListener('scroll', closeMenu);
 	scrollContainer_ = scrollContainer;
+	if (prevFocus) menuIO.observe(prevFocus);
 }
 // endregion
 // region 提示条

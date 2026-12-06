@@ -25,10 +25,10 @@ const makeRevision = () => formatDate("ymd_his_")+getRandomString(3);
 registerToolset(vcsEnabledKey, `允许撤销模型修改
 按轮次记录模型对工作区的修改，不记录手动编辑。
 
-- 每轮创建一个 \`.0V\` 开头的隐藏文件夹
-- 永不清理历史
 - *目前*只支持根挂载和 \`local\` 文件系统
-- 可以但不建议切分支，慢并且写磁盘`, [], {
+- 每轮创建一个 \`.0V\` 开头的隐藏文件夹
+- 只在关闭工具集时清理历史（关闭后再打开也行）
+- 能但不建议切分支，慢并且写磁盘`, [], {
 	depend: ['Files'],
 	onActivated(conv) {
 		const activeBranch = STAGING_BRANCH+makeRevision();

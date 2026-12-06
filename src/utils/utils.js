@@ -235,7 +235,7 @@ export const downloadFile = (blob, ext) => {
 	const filename = blob.name || `${APP_NAME}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`;
 
 	if (IS_ANDROID_BUILD) {
-		webviewDownloadFile(typeof blob === 'string' ? blob : blob instanceof Blob ? blob : blob.toUrl(), filename);
+		webviewDownloadFile(blob, filename);
 	} else {
 		const url = typeof blob === 'string' ? blob : blob.toUrl();
 		const a = document.createElement('a');

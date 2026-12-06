@@ -107,10 +107,8 @@ const saveBlobByLocalHttp = (blob, filename) => {
  */
 export const webviewDownloadFile = (file, filename) => {
 	filename = String(filename || 'download');
-	if (file instanceof Blob) {
-		return saveBlobByLocalHttp(file, filename);
-	}
-	WebViewApi.downloadFile(String(file || ''), filename);
+	if (file instanceof Blob) return saveBlobByLocalHttp(file, filename);
+	WebViewApi.downloadFile(String(file.toUrl?.() || file), filename);
 };
 
 /**

@@ -12,7 +12,7 @@ import {
 import {$state, $unwatch, $update, $vforeach, $watch, unconscious} from "unconscious";
 import {showToast} from "../src/components/Layer.js";
 import {DI, DID_RMI, DID_SEND_BUTTON, onLoad} from "/src/hooks.js";
-import {delta, patch, rep} from "unconscious/common/deepEqual.js";
+import {delta, patch, rep} from "@roj234/shared/objects";
 import {prettyError} from "/src/utils/utils.js";
 import {GLOBAL_SETTINGS} from "/src/settings.js";
 import {ContextRing} from "/src/components/SendButton.jsx";

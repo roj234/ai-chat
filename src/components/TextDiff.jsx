@@ -4,7 +4,7 @@ import "./TextDiff.css";
 import {VirtualList} from "unconscious/common/VirtualList.js";
 import {selectableVirtualListMixin} from "unconscious/common/selectableVirtualListMixin.js";
 import {lightAsync, loadLanguage, tokenToLineHtml} from "../markdown/highlight.js";
-import {immutableObjectMap} from "unconscious/common/Utils.js";
+import {immutableObjectMap} from "@roj234/shared/objects";
 
 /**
  *

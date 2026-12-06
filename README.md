@@ -6,7 +6,7 @@
 
 > 5.0.0 RP 更新！ 
 > 5.0 版本是 RP 相关的大型更新，后续还会有多个版本继续补充更多 RP 内容。  
-> [查看新增内容](public/files/aint-rpm/SKILL.md)    
+> [查看新增内容](public/skills/aint-rpm/SKILL.md)    
 > 本次更新相当一部分代码由最可爱的 Gemini4Neon 编写（当然还是经过我 review 的）。  
 > 
 > ⚠️ 破坏性变更：再次修改了部分工具名称，继续不兼容之前版本的工具对话了喵！  
@@ -38,17 +38,9 @@
 - 开发缓慢，我一天能写两千行已经很牛逼了，AI一天能写二十万行。
   - 不过到现在我依然可以声称（确实如此）新的代码都是人写的，但只是因为我的体积洁癖。而不是无法运行。
 - 纯前端，无法在无头环境运行，但支持手机远程控制（需后端）
-- 不支持主动缓存写入 —— 你不应该将它接入缓存需要主动写入的模型
-  - 可以通过自定义请求体来实现，只不过这不会非常智能
-  - 正在兼容。
-  ```json5
-  {
-    cache_control: {
-      type: "ephemeral",
-      ttl: "5m" // or 1h
-    }
-  }
-  ```
+- 前端仅支持 OpenAI Chat Completions 兼容端点
+  - 你需要使用后端并进行配置才能使用 Responses / Gemini / Anthropic API
+  - 作为代价（？）后端的协议转换能完美保留加密思维链，比大部分中转程序更好（使用 OpenRouter 思考格式）。
 
 ## 特性
 
@@ -99,6 +91,8 @@
    - 通过工具调用或 JSON Schema 进行变量更新和总结，保证模型不忘记也不失败
    - 与某常用实现不同，它基于文件系统，以压缩包导入导出，对模型开放，并提供编辑用的Skill。
      - 一个足够强的模型可以一边讲故事，一边构建组件，你也可以分享你的故事
+   - 这个方案既不依赖复杂的正则表达式，也不强迫模型完美复述几十KB的模板代码，当然也不*直接*要求模型以XML或JSON标签回复。
+   ![ReactiveJSON example](./media/reactive_json.gif)
 
 ### 用户体验
 
@@ -117,7 +111,6 @@
 ## 快速开始
 
 ![preview](media/preview.webp)
-> 截图版本 4.0.0
 
 [在线体验](https://roj234.github.io/ai-chat/) 静态版本，或从 [Release](https://github.com/Roj234/ai-chat/releases) 页面下载构建产物：
 
@@ -151,36 +144,23 @@ llama-server --path ./dist
 或在 windows 上双击 bat  
 使用前需要编辑后端配置文件 config.js
 
-开发环境搭建详见[构建指南](public/documents/build.md)。
-
 ## 文档
 
-| 文档 | 内容 |
-|------|------|
-| [使用指南](public/documents/usage.md) | 命令、界面、设置、多模态输入 |
-| [构建与部署](public/documents/build.md) | 开发、生产构建、CORS 解决方案 |
-| [Agent 与文件系统](public/documents/agent-filesystem.md) | 完全编辑模式、文件访问、安全建议 |
-| [高级功能](public/documents/advanced-features.md) | AntiSlop、对话分支、角色扮演基础、思考模式 |
-| [RPG 管线](public/documents/rpg-pipeline.md) | 约束采样、流式 JSON 解析 |
-| [插件开发](public/documents/plugin-development.md) | 工具注册、命令、后端插件 |
-| [API 参考](public/documents/api-reference.md) | LLM 中转站、批量请求、WebSocket 同步 |
-| [ReactiveJSON](public/documents/ReactiveJSON.md) | 自定义 Schema 角色和流式 JSON 解析 |
-| [设计哲学](public/documents/philosophy.md) | 设计理念 |
-| [路线图](public/documents/roadmap.md) | 已知问题和计划中的功能 |
-| [TTS & 生图](public/documents/tts.md) | 端点配置与 API 规范 |
+| [使用指南](./public/skills/aint-usage/SKILL.md)
+| [开发环境搭建和LLM代理](./public/skills/aint-usage/references/deploy-and-proxy.md)
+| [设计哲学和为什么用 LGPL](./public/skills/aint-usage/references/about.md) 
+| [插件和角色扮演相关功能](./public/skills/aint-usage/references/plugin-and-rpg.md) 
+| [已知问题和计划中的功能](./roadmap.md)
 
-## 依赖
+## 外部依赖 (带链接的均已 vendored 在项目中)
 
-> @roj234/* 的设计目标: smaller, faster, or both
-- [@roj234/unconscious](https://github.com/Roj234/unconscious) — 8KB 的无 VDOM 响应式框架。
-- @roj234/logdb — 增量日志数据库
-- @roj234/sadbox — OS 级 OverlayFS 沙箱
-- @roj234/web-audio-engine — 流式 Markdown 解析器
-- @roj234/workerbox — 安全 JS 沙箱
-- @roj234/mdstream — 增量 Markdown 解析器
-- @roj234/ie — 类 vite 构建工具
-- KaTeX
-- [Remix Icon](https://github.com/Remix-Design/remixicon)
+- KaTeX (550KB)
+- Driver.js 新手引导 (30KB)
+- postcss
+- fonteditor-core 用于构建时精简 [Remix Icon](https://github.com/Remix-Design/remixicon)
+- [lamejs](https://github.com/zhuker/lamejs) 录音输入 (148KB)
+- [highlight.js](https://highlightjs.org/) 语法高亮 (360KB)
+- [Mermaid](https://mermaid.js.org/) 图表 (2.57MB)
 - [Modern Normalize](https://github.com/sindresorhus/modern-normalize)
 
 ### 后端
@@ -191,26 +171,12 @@ llama-server --path ./dist
 在 118-124 上测试  
 最低需求最近大概不会改变，新版 Chrome 的 MD3 巨丑
 
-## 按需加载
-- [Driver.js](https://driverjs.com/) 新手引导 (30KB)
-- [lamejs](https://github.com/zhuker/lamejs) 录音输入 (148KB)
-- KaTex (550KB)
-- 包含在项目中并 patched： 
-   - [highlight.js](https://highlightjs.org/) 语法高亮 (360KB)
-   - [Mermaid](https://mermaid.js.org/) 图表 (2.57MB)
-
 ## 鸣谢
 
 - [DsChat](https://github.com/huzpsb/DsChat)：可编辑工具调用和 Human-as-tool 的灵感来源
-- [RipGrep](https://github.com/BurntSushi/ripgrep): 后端支持但不默认的 Grep 二进制
 - [Busybox for Windows](https://frippery.org/busybox/): 在 Windows 上用它实现 bash，当然 cygwin(git) 的也可以
-- V8引擎：让原生JS比(poorly written的)WASM和Emscripten更快！
+- Chrome和V8
 
-## 推荐项目 (See also)
+## See also
 
 - 我的 [llama.cpp 分支](https://github.com/Roj234/llama.cpp)：兼容 OpenAI 规范的思考开关/预算、JSON Schema 预填充
-- [RojLib](https://github.com/Roj234/RojLib)：让你看看什么叫造轮子狂魔
-
-## 许可证
-
-LGPL——详见 [LICENSE](LICENSE) 和[为什么选LGPL](public/documents/license.md)。

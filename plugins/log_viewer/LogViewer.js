@@ -6,7 +6,7 @@ import {requestBackend} from "/src/database/remoteDB.js";
 import {LLM_COST_SCALE} from "/backend/sync.js";
 import {highlightJsonLike} from "/src/markdown/highlight.js";
 import {openWindow} from "/src/components/Windows.jsx";
-import {prettyError} from "/src/utils/utils.js";
+import {downloadFile, prettyError} from "/src/utils/utils.js";
 import {VirtualList} from "unconscious/common/VirtualList.js";
 import {EVENT_BUS} from "/src/states.js";
 
@@ -677,7 +677,14 @@ const createLogViewer = () => {
 					(isIDB ? refreshData() : fetchPrices().then(refreshData)).finally(() => {
 						target.disabled = false;
 					})
-				}}><i className="ri-loop-right-line" /> 刷新</button>
+				}}><i className="ri-loop-right-line"/> 刷新
+				</button>
+				<button className="btn" onClick={({target}) => {
+					let str = filteredLogs.map(s => JSON.stringify(s)).join('\n');
+					const blob = new Blob([str], { type: 'application/json' });
+					downloadFile(blob, 'json');
+				}}><i className="ri-download-line"/> 导出
+				</button>
 			</div>
 
 			<div className="main-container">

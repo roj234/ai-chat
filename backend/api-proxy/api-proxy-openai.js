@@ -7,7 +7,9 @@ import {createJsonStream} from "/common/StreamJsonSerializer.js";
 import {deepEntries} from "unconscious/common/json-schema-utils.js";
 import {isLanAddress} from "/common/isLanAddress.js";
 import {getProxyAgent} from "../utils/fetch-hook.js";
-import {convertResponsesRequest, responsesProxyHandler} from "./api-proxy-responses.js";
+import {responsesProxyHandler} from "./api-proxy-responses.js";
+import {geminiProxyHandler} from "./api-proxy-gemini.js";
+import {anthropicProxyHandler} from "./api-proxy-anthropic.js";
 import {apiProxyLog as log, checkToken, processMessageRefs} from "./api-proxy-utils.js";
 import {finishedRequests, ProxyResumeManager, registerResumeRoutes} from "./api-proxy-resume.js";
 import {debugSecret} from "../utils/debugSecret.js";
@@ -100,7 +102,7 @@ async function SSEHandler(logPath, apiPath, blobDir, ctx) {
 	let {trace} = target;
 
 	const MAX_BODY_LENGTH = 20971520;
-	const parseRequired = blobDir || moderationHandlers || initFormat === 'responses';
+	const parseRequired = blobDir || moderationHandlers || initFormat !== 'openai';
 
 	let body;
 	let duplex;
@@ -163,7 +165,9 @@ async function SSEHandler(logPath, apiPath, blobDir, ctx) {
 			}
 		}
 
-		if (initFormat === 'responses') return responsesProxyHandler(convertResponsesRequest(obj, obj.messages), target, logPath, ctx, moderationHandlers);
+		if (initFormat === 'responses') return responsesProxyHandler(obj, target, logPath, ctx, moderationHandlers);
+		if (initFormat === 'gemini') return geminiProxyHandler(obj, target, logPath, ctx, moderationHandlers);
+		if (initFormat === 'anthropic') return anthropicProxyHandler(obj, target, logPath, ctx, moderationHandlers);
 
 		body = createJsonStream(obj);
 		//duplex = 'half';

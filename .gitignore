@@ -7,3 +7,5 @@ config.js
 /public/assets/sandbox/
 /vendor/remixicon/index.html
 /*.iml
+/public/skills/aint-js-modules/references/*.d.ts
+/public/*.lst

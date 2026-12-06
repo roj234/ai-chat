@@ -125,7 +125,7 @@ flowchart LR
 	},
 	{
 		name: "GM工具箱",
-		description: "适用于角色扮演和/或TRPG的工具和图像和语音生成能力\n请查看[参考技能](aint-help://files/aint-rpm/SKILL.md)\n使用 `/say <text>` 命令测试结构化故事，我认为这是AIRP的未来。\n\n> 未来即将到来。",
+		description: "适用于角色扮演和/或TRPG的工具和图像和语音生成能力\n请查看[参考技能](aint-help://files/aint-rpm/SKILL.md)\n使用 `/turn <text>` 命令测试结构化故事，我认为这是AIRP的未来。\n\n> 未来即将到来。",
 		load: () => import("./gm_kit/GMToolkit.js")
 	},
 	{

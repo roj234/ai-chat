@@ -36,12 +36,14 @@ export class MCPClient {
 	 */
 	constructor(baseUrl, options = {}) {
 		this.#baseUrl = baseUrl.replace(/\/$/, '');
+		this.#transportMode = options.mode;
 		this.options = options;
 	}
 
 	get isOpen() { return this.#serverInfo != null; }
 	get serverInfo() { return this.#serverInfo; }
 	get lastError() { return this.#error; }
+	get mode() { return this.#transportMode; }
 
 	/**
 	 * 连接服务器。先尝试 SSE (GET)，失败则 fallback 到 Streamable HTTP (POST)
@@ -71,6 +73,19 @@ export class MCPClient {
 		});
 
 		const closer = this.#closer = new AbortController;
+
+		const useStreamableHttp = () => {
+			this.#closer = new AbortController;
+			// try streamable HTTP
+			this.#transportMode = 'http';
+			this.#messageUrl = this.#baseUrl;
+			_resolve();
+		};
+
+		if (this.#transportMode === 'http') {
+			useStreamableHttp();
+			return connectPromise;
+		}
 
 		const timeout = setTimeout(() => {
 			this.#error = new Error('连接超时');
@@ -106,13 +121,9 @@ export class MCPClient {
 				this.disconnect(e);
 			}
 		}).catch(err => {
-			if (err.status >= 400 && !this.#messageUrl) {
+			if ((err.status == null || err.status >= 400) && !this.#messageUrl) {
 				clearTimeout(timeout);
-
-				// try streamable HTTP
-				this.#transportMode = 'http';
-				this.#messageUrl = this.#baseUrl;
-				_resolve();
+				useStreamableHttp();
 			}
 		}).finally(() => {
 			if (this.#transportMode === 'http') return;

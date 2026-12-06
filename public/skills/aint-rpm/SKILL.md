@@ -4,7 +4,7 @@ description: "Setup roleplay (RP) scenes: special code fence and HTML tags, fram
 disable-model-invocation: true
 ---
 
-# GM Toolkit
+# RP
 
 ## Markdown 语法扩展
 
@@ -166,10 +166,17 @@ GMToolkit 包含4个工具
 进行分支切换或从末尾删除对话时，变量、BGM和所有非即时状态会自动回退（前提是我记得写），已有的缓存不会删除。  
 如果你不从末尾删除对话（在弹窗中点击强制删除），会导致patch应用失败。对此我们没有办法（你自己点的）
 
-## 变量、脚本和状态栏
+## PersonaStudio 插件
 
-### 变量
-变量会以JSON5序列化形式注入【UpdateVariable之后的第一条用户消息】前，用 variables XML标签包裹
+这个插件是做上下文工程用的，它不包含工具也不提供语法  
+它兼容SillyTavern的角色卡、预设和世界书格式，并提供存储层、UI和某些高级能力  
+它和GMToolkit兼容，但没有依赖关系。
+
+## 变量
+
+变量基于 UpdateVariable 工具
+
+第一次设置变量后，它以JSON5序列化形式注入【UpdateVariable之后的第一条用户消息】前，用 variables XML标签包裹
 当这种消息不存在，例如模型多次调用`UpdateVariable`工具时，系统会缓存上一次的变量状态，不会让模型改一次重算一次。
 - 这个缓存是内存缓存。刷新页面就会失效，而且可能导致模型的状态管理出现问题，所以我建议在一轮之内更新完。
 - 以及，修改点之后的user+assistant消息必然重算一次，也就是说假设变量位于A处，后续你又更新了它，那么[A-现在]这段是必然需要重算的
@@ -177,62 +184,55 @@ GMToolkit 包含4个工具
 - 不过，这已经比注入在系统提示中好很多了，希望现在的ST预设不要再有人往系统提示里面塞变量。
 - 以及，这种延迟注入的数学期望和立即注入是相同的，但，如果某条消息之后再也没有修改变量，那这后面的钱是实打实比立即注入省的，虽然考虑到实际情况可能省不了多少
 - 延迟注入还有一个问题是会导致Lag spike，特别是在prefill慢的本地模型上
-- 上述设计未来可能更改。
+- 右键菜单可以选择立即或延迟注入
 
-### 实现到此为止
+### 变量、脚本和状态栏 (未实现)
 
-在目前版本，下面所有功能均未实现，仅供参考。
-因为我发现要实现一个同时具备【安全】和【完备】的沙箱是非常困难的，需要等待我解决这个问题。
-> 也许我就该直接用iframe
+使用 `/gminit <name>` 注册 frames 脚本（临时方案，未来会改）
 
-### 配置文件 (尚未实现)
+这会在一个沙箱中运行 `~/rpm/frames/<name>.js`，它可以导入本地文件系统的JS脚本
+入口文件需要有这些导出：
+```js
+import {registerFrame, appendMessage, updateVariable} from 'aint:frames';
 
-`~/rpm/config.json5`
+let statusBar;
 
-```json5
-{
-  // 可选，不分享给别人没必要填
-  name: "aint-example",
-  author: "Roj234",
-  // Semver
-  version: "1.0.0",
-  // SPDX-License-Identifier
-  license: "CC0",
-  
-  frames: [{
-    id: "index",
-    // 像素。传入小于1的小数为全屏大小的百分比
-    width: 500,
-    height: 300,
-    // 窗口背景色，任意CSS值。可以设为透明
-    bgColor: "transparent",
-    // 是否允许改变大小
-    resize: false
-  }],
-  // 在系统提示最后插入
-  systemPrompt: ""
+// 初始化回调
+export async function init(variables) {
+	statusBar = await registerFrame('statusBar', {
+		width: 400,
+        height: 300,
+        // ...
+    });
+	
+	// ...
+};
+
+// 变量更新回调
+export async function update(variables, diff) {
+	
 }
+
+export async function compose(messages) {
+	
+}
+
+// 回合开始回调，应当禁止调用 send
+export async function turnStart() {
+
+}
+
+// 回合结束回调
+export async function turnEnd() {
+	
+}
+
 ```
+- `appendMessage(string | OpenAI.ContentPart[]: message, boolean: send = true)` 插入一条用户消息，并发送（参数2）
 
-index 是一个浮动窗口，指向 `~/rpm/frames/index.html`，它在一个隔离的iframe中运行
-- 由于目前的限制
-
-API:
-- `send(string: message, boolean: send = true)` 插入一条用户消息，并发送（参数2）
-- `open(string: id, { width, height } = options)` 在另一个MDI窗口中打开 `~/rpm/frame/id.html`
-- `close(string?: id)` 关闭当前或其它窗口。index无法关闭，其他窗口可以。
-- `post(string: target, any)` 向其它窗口发送消息
-- `set(string: key, any)` 按JSONPath设置变量
-- `get(string: key)` 按JSONPath读取变量
-- `listen(string: key, callback)` 按JSONPath监听变量修改。
-- `on(string: key, callback)` 监听事件
-
-通过这些API，可以很方便的实现任务列表之类的东西。
-以 _ 开头的变量及其子树，模型看不到。
-模型也无法操作它们，会被工具拦截。
-变量必须是JSON可序列化值，并且序列化大小不得超过1MB
+variables 顶层，以 _ 开头的字段，模型看不到，也无法操作它们，这些是只属于 JS 的字段。
+变量必须JSON可序列化，序列化大小不得超过1MB。
 每轮之间，会存变量的差异以便将来撤销，一次差异记录不得超过64KB
-
 
 ### 变量更新、选项、状态 (未实现)
 

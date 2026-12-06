@@ -385,7 +385,7 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 
 			let needUpdate;
 			const resumeId = conversation.resumeId;
-			if (finishReason !== 'error' || !(typeof assistantMessage.error === 'string' && assistantMessage.error.trim().endsWith(ALLOW_RESUME))) {
+			if (finishReason !== 'error' || !(String(assistantMessage.error).includes(ALLOW_RESUME))) {
 				if (resumeId) {
 					promises.push(jsonFetch(resolveDBRelativeURL(cfg.endpoint)+"/abort/"+resumeId, {
 						key: cfg.accessToken,
@@ -1052,7 +1052,8 @@ async function sendCompletionRequest(
 
 						thinkState.content += reasoning_text;
 					} else {
-						console.warn("未预料的思考块", thinkState);
+						console.warn("未预料的思考块", thinkState, reasoning_text);
+						thinkState.content += reasoning_text;
 					}
 				}
 			} else if (isReactive(thinkState)) {
@@ -1117,10 +1118,15 @@ async function sendCompletionRequest(
 		if (err.name === 'AbortError') err = ac.signal.reason;
 		if (err.name === 'AbortError') finishReason = "interrupt";
 		else if (err.status === 409 && err.message.includes("\"cache_expired\"")) {
-			const errorInfo = err[ORIGINAL_ERROR];
-			setMessageCacheState(conversation, messages, errorInfo.hashes, false);
-			safelyRemoveLastMessage(messages, assistantMessage);
-			context.retry?.();
+			if (context.cacheExpired > 1) {
+				assistantMessage.error = {name: 'cache_expired',};
+			} else {
+				const errorInfo = err[ORIGINAL_ERROR];
+				setMessageCacheState(conversation, messages, errorInfo.hashes, false);
+				safelyRemoveLastMessage(messages, assistantMessage);
+				context.cacheExpired = (context.cacheExpired || 0) +1;
+				context.retry?.();
+			}
 		} else {
 			if (err !== "retry") {
 				finishReason = 'error';
@@ -1262,6 +1268,16 @@ async function buildCompletionPayload(
 		const v = config[par.id];
 		if (v !== undefined && v !== par.default) {
 			body[par.body_id] = v;
+		}
+	}
+
+	{
+		const cacheControl = config.cacheControl;
+		if (cacheControl) {
+			body.cache_control = {
+				type: "ephemeral",
+				ttl: cacheControl
+			}
 		}
 	}
 
@@ -1519,7 +1535,7 @@ async function buildCompletionPayload(
 	if (useRefs) path += '/refs';
 	const url = resolveDBRelativeURL(config.endpoint)+path;
 	let outputBody;
-	const useH2Stream = config.streamDuplex && url.startsWith("https://") ? 'half' : undefined;
+	const useH2Stream = !config.reviewRequest && config.streamDuplex && url.startsWith("https://") ? 'half' : undefined;
 	if (useH2Stream) {
 		outputBody = createJsonStream(body, replacer.size && replacer);
 	} else {
@@ -1620,7 +1636,7 @@ const buildSystemPrompt = async (config, conversation, prompt, toolPrompt) => {
 const extractUsageMetrics = (json, log) => {
 	console.log("usage", json);
 
-	const title = json.choices?.[0].delta?.title;
+	const title = json.choices?.[0]?.delta?.title;
 	if (title) log[TITLE] = title;
 
 	let {provider, usage, timings} = json;

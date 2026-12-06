@@ -240,7 +240,7 @@ const steps = [
 		element: () => settingsRoot()?.querySelector('.sidebar-list [data-tab="data"]'),
 		popover: {
 			title: "数据",
-			description: "导入旧备份、角色卡（需 rp_basic 插件）；连接后端数据库也在这里。<br/>"
+			description: "导入旧备份、角色卡（需激活角色扮演插件）；连接后端数据库也在这里。<br/>"
 				+ "建议偶尔用「导出」备份一下数据。",
 			async onNextClick(element, step, {driver}) {
 				await showTab("data");

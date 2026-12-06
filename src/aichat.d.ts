@@ -222,6 +222,7 @@ declare global {
             modelPrompt: string
 
             maxContext: number
+            cacheControl: null | '5m' | '1h'
 
             jsonSupport: 0 | 1 | 2 | 3
             toolChoiceSupport: 0 | 1 | 2
