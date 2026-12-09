@@ -3,8 +3,7 @@ import {VectorDB} from "../rag/VectorDB.js";
 import {DatabaseSync} from "node:sqlite";
 import fs from "node:fs";
 import {cachePreparedSql} from "./sqliteUtils.js";
-import {compressLog, decompressLog} from "./compression.js";
-import {NULL_OWNER, TSDB} from "@roj234/logdb";
+import {TSDB} from "@roj234/logdb";
 import {LRUCache} from "@roj234/lru-cache";
 
 /** @type {LRUCache<string, { close: Function }>} */
@@ -87,43 +86,10 @@ ${createKV}
 ${createKVS}
 PRAGMA user_version = `+DB_VERSION);
 		} else if (user_version < DB_VERSION) {
+			if (user_version < 6) throw new Error("您的用户数据版本过低，自动升级已经不被支持（说真的v4之前还有第三个人用？）");
 			console.log("正在更新用户数据 目标版本",DB_VERSION,"当前版本",user_version);
-			if (user_version < 3) throw new Error("您的用户数据版本过低，自动升级已经不被支持（说真的v3之前还有第二个人用？）");
 
-			if (user_version <= 3) {
-				// id, time, data
-				const logs = db.prepare(`SELECT * FROM "logs" ORDER BY time`).all();
-				const asyncUpdate = async () => {
-					const tsdb = await ctx.logDB;
-					for (const row of logs) {
-						let data = row.data;
-						const time = row.time;
-						let id = row.id;
-						data = decompressLog(data);
-						if (data.cost != null)
-							data.cost = data.cost * 100;
-						if (typeof id !== "number" && id != null) {
-							data.usage = id;
-							id = NULL_OWNER;
-						}
-						data = await compressLog(data);
-						tsdb.append(data, id || NULL_OWNER, time);
-					}
-				};
-				asyncUpdate().then(() => {
-					console.log("async logdb creation done");
-				})
-
-				db.exec("DROP TABLE logs");
-			}
-
-			if (user_version <= 4) {
-				db.exec(`ALTER TABLE kvs ADD COLUMN meta BLOB NULL DEFAULT NULL`);
-			}
-
-			if (user_version <= 5) {
-				db.exec(`ALTER TABLE conversations ADD COLUMN meta BLOB NULL DEFAULT NULL; DELETE FROM kv WHERE key = 'pinned'`);
-			}
+			// code here
 
 			console.log("更新成功");
 			db.exec(`PRAGMA user_version = `+DB_VERSION);

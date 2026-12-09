@@ -27,10 +27,12 @@ const NOT_ALLOWED = () => throwDOMException("BranchManager array", FSE_NotAllowe
  * @returns {AiChat.BranchManager}
  */
 function createBranchManager(conv, messages) {
-	const SENTRY = {
-		id: -1 // 不保存到数据库
+	const first = messages[0];
+	let SENTRY = first.id === -1 ? first : {
+		id: -1, // 不保存到数据库
+		hidden: true
 	};
-	messages.unshift(SENTRY);
+	if (SENTRY !== first) messages.unshift(SENTRY);
 
 	const appendChild = (parent, child) => {
 		let children = parent[CHILDREN];
@@ -373,7 +375,6 @@ function createBranchManager(conv, messages) {
 		 * @return {AiChat.Message[]}
 		 */
 		splice(start, deleteCount, ...addItems) {
-			if (!deleteCount && !addItems.length) return [];
 			if (messages[0] !== SENTRY) throwDOMException(DESTROYED_MESSAGE_SHOULD_NOT_HAPPEN, "InvalidStateError");
 
 			const len = path.length;
@@ -384,6 +385,8 @@ function createBranchManager(conv, messages) {
 
 			if (deleteCount === undefined) deleteCount = len - start;
 			else deleteCount = Math.min(len - start, Math.max(0, deleteCount | 0));
+
+			if (!deleteCount && !addItems.length) return [];
 
 			const removed = deleteCount ? path.slice(start, start + deleteCount) : [];
 

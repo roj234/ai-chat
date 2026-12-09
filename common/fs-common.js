@@ -4,6 +4,47 @@ import {SHA256} from "unconscious/common/SHA256.js";
 
 // ────────────────────────────────── Grep and TextFileEditHelper ──────────────────────────
 
+// ============ 解析器：Unified Diff Hunk → oldText/newText ============
+export function parseUnifiedHunk(text) {
+	const lines = String(text == null ? "" : text).split(/\r?\n/);
+	const hunks = [];
+	let cur = null;
+	const close = () => {
+		if (cur && (cur.old.length || cur.new.length)) hunks.push(cur);
+		cur = null;
+	};
+
+	for (const raw of lines) {
+		if (/^@@/.test(raw)) {                 // hunk 表头：行号只是提示，不校验
+			close();
+			//const anchor = raw.slice(2).replace(/^\s*-\d+(?:,\d+)?\s+\+\d+(?:,\d+)?\s*@@/, '').trim();
+			//if (anchor) hunks.push({anchor});
+			cur = { old: [], new: [] };
+			continue;
+		}
+		if (raw.startsWith("\\")) continue;    // “\ No newline at end of file”
+		if (/^---\s/.test(raw) || /^\+\+\+\s/.test(raw)) continue; // 补丁文件头，忽略
+
+		if (cur == null) {
+			if (/^[ +-]/.test(raw)) cur = { old: [], new: [] };
+			else continue;
+		}
+
+		const body = raw.length > 0 ? raw.slice(1) : "";
+		if (raw.startsWith(" "))      { cur.old.push(body); cur.new.push(body); }        // 锚点：两边共有
+		else if (raw.startsWith("-")) { cur.old.push(body); }                            // 删除
+		else if (raw.startsWith("+")) { cur.new.push(body); }                            // 插入
+		else { close(); }                                                               // 非法行，结束 hunk
+	}
+	close();
+	// Joining [] and [''] gives the same string. Preserve explicit blank lines.
+	return hunks.map(h => ({
+		oldText: h.old.join("\n"), newText: h.new.join("\n"),
+		oldBlank: h.old.length === 1 && h.old[0] === '',
+		newBlank: h.new.length === 1 && h.new[0] === ''
+	}));
+}
+
 export const GREP_MAX_COLUMNS = 180;
 const BINARY_EXT = /\.(?:dll|exe|so|jpe?g|png|bmp|gif|mp4|mov|m4v|fla|flv|mp3|ogg|flac|wav|zip|7z|rar|gz|zstd?|img|iso|wim|esd|xlsx?|docx?|pptx?|epub)$/i;
 
@@ -112,19 +153,20 @@ export function createTextFileEditHelper(fs) {
 	 * candidate; the caller still requires the resulting match to be unique.
 	 */
 	const findReindentedMatches = (lines, searchLines, replaceLines) => {
-		const first = searchLines[0];
+		const anchor = searchLines.findIndex(line => line.trim());
+		if (anchor < 0) return { matches: [], reason: 'the search contains only whitespace' };
+		const first = searchLines[anchor];
 		const baseIndent = leadingWhitespace(first);
 		const firstBody = first.slice(baseIndent.length);
-		if (!firstBody) return { matches: [], reason: 'the first search line contains only whitespace' };
 
 		const firstCandidates = [];
-		for (let i = 0; i < lines.length; i++) {
-			if (lines[i].trimStart() === firstBody) firstCandidates.push(i);
+		for (let i = anchor; i < lines.length; i++) {
+			if (lines[i].trimStart() === firstBody) firstCandidates.push(i - anchor);
 		}
 
 		const matches = [];
 		for (const index of firstCandidates) {
-			const targetIndent = leadingWhitespace(lines[index]);
+			const targetIndent = leadingWhitespace(lines[index + anchor]);
 			const rebase = sourceLines => sourceLines.map(line => {
 				if (!line.trim()) return line;
 				const indent = leadingWhitespace(line);
@@ -205,44 +247,29 @@ export function createTextFileEditHelper(fs) {
 
 	const patch = async ({path, changes}, ctx) => {
 		const lines = await readLines(path, ctx);
-		const patches = [];
-
-		let errors = [];
+		const hunks = [];
+		const errors = [];
 
 		for (let i = 0; i < changes.length; i++) {
-			const {oldText, newText} = changes[i];
-			if (oldText === newText) continue;
-			if (!oldText) {
+			const {oldText, newText, oldBlank = false, newBlank = false} = changes[i];
+			if (oldText === newText && oldBlank === newBlank) continue;
+			if (!oldText && !oldBlank) {
 				errors.push(`Hunk #${i + 1} is invalid: search is empty.`);
 				continue;
 			}
 
-			let oldLines = oldText.split('\n');
-			let newLines = newText.split('\n');
-
-			const n = oldLines.length;
+			const oldLines = oldText.split('\n');
+			const newLines = newText === '' && !newBlank ? [] : newText.split('\n');
+			const length = oldLines.length;
 			let matches = findLineBlockMatches(lines, oldLines);
-			if (matches.length > 1) {
-				errors.push(`Hunk #${i + 1} is ambiguous: ${matches.length} matches were found at line(s) ${formatLineRanges(matches, n)}.
-Add more unchanged context around this hunk so it identifies one location.`);
-				continue;
-			}
-
+			// A trailing newline creates a split sentinel, not a standalone blank line.
+			if (lines.at(-1) === '' && matches.at(-1) + length === lines.length) matches.pop();
 			let reindent;
 			if (!matches.length) {
 				reindent = findReindentedMatches(lines, oldLines, newLines);
+				if (lines.at(-1) === '' && reindent.matches.at(-1)?.index + length === lines.length) reindent.matches.pop();
 				matches = reindent.matches.map(match => match.index);
-				if (reindent.matches.length === 1) {
-					oldLines = reindent.matches[0].searchLines;
-					newLines = reindent.matches[0].replaceLines;
-				}
 			}
-			if (matches.length > 1) {
-				errors.push(`Hunk #${i + 1} is ambiguous: Exact search failed, and automatic reindent found ${matches.length} matches at line(s): ${formatLineRanges(matches, n)}.
-Add more unchanged context and/or correct indentation for this hunk so it identifies one location.`);
-				continue;
-			}
-
 			if (!matches.length) {
 				let info = '';
 				if (reindent.reason) {
@@ -256,19 +283,48 @@ Add more unchanged context and/or correct indentation for this hunk so it identi
 				continue;
 			}
 
-			patches.push([ matches[0], matches[0] + n, newLines ]);
+			hunks.push({ id: i + 1, length, matches, newLines, reindent, choice: 0 });
 		}
 
-		if (errors.length)
-			throw errors.join('\n\n')+'\n\nNo changes were written.';
+		if (errors.length) throw errors.join('\n\n') + '\n\nNo changes were written.';
+		if (!hunks.length) throw 'Patch has no effective changes. No changes were written.';
 
-		patches.sort(([astart], [bstart]) => astart - bstart);
-		for (let i = 1; i < patches.length; i++) {
-			const [curStart, curEnd] = patches[i];
-			const [prevStart, prevEnd] = patches[i - 1];
-			if (curStart < prevEnd)
-				throw (`Hunk ${i+2} [${curStart}, ${curEnd}] overlaps with hunk ${i+1} [${prevStart}, ${prevEnd}].`);
+		// 只有重复匹配才需要用输入顺序消歧；唯一匹配在下方按文件位置排序并检查重叠。
+		if (hunks.some(h => h.matches.length > 1)) {
+			let end = 0;
+			for (const h of hunks) {
+				h.choice = h.matches.findIndex(start => start >= end);
+				if (h.choice < 0)
+					throw `Hunk #${h.id} conflicts with earlier hunks: no non-overlapping match in input order.\n\nNo changes were written.`;
+				end = h.matches[h.choice] + h.length;
+			}
+
+			let next = lines.length;
+			for (let i = hunks.length - 1; i >= 0; i--) {
+				const h = hunks[i];
+				const last = h.matches.findLastIndex(start => start + h.length <= next);
+				next = h.matches[last];
+				if (last !== h.choice) {
+					const candidates = h.matches.slice(h.choice, last + 1);
+					errors.unshift(`Hunk #${h.id} is ambiguous: ${candidates.length} matches${h.reindent ? ' after automatic reindent' : ''} at line(s) ${formatLineRanges(candidates, h.length)}.`);
+				}
+			}
+			if (errors.length) throw errors.join('\n\n') + '\n\nNo changes were written.';
+		} else {
+			hunks.sort((a, b) => a.matches[0] - b.matches[0]);
+			for (let i = 1; i < hunks.length; i++) {
+				const prev = hunks[i - 1], cur = hunks[i];
+				const prevStart = prev.matches[0], curStart = cur.matches[0];
+				const prevEnd = prevStart + prev.length;
+				if (curStart < prevEnd)
+					throw `Hunk #${cur.id} [${curStart + 1}-${curStart + cur.length}] overlaps with hunk #${prev.id} [${prevStart + 1}-${prevEnd}].\n\nNo changes were written.`;
+			}
 		}
+
+		const patches = hunks.map(h => {
+			const start = h.matches[h.choice];
+			return [start, start + h.length, h.reindent?.matches[h.choice].replaceLines ?? h.newLines];
+		});
 
 		const newLines = [];
 		let lastIndex = 0;
@@ -290,6 +346,7 @@ Add more unchanged context and/or correct indentation for this hunk so it identi
 		const absPath = fs.absPath(path, ctx);
 		await fs.write(absPath, newLines.join('\n'), ctx);
 
+		if (!newLines.length) newLines.push('');
 		newLines.mtime = Date.now();
 		cache.set(absPath, newLines);
 
@@ -319,8 +376,9 @@ totalLines: ${newLines.length} (${delta >= 0 ? '+': ''}${delta})`;
 		const lines = await readLines(path, ctx);
 		const actualStart = (startLine ?? 1) - 1;
 		const actualEnd = endLine ?? lines.length;
+		if (!Number.isSafeInteger(actualStart) || !Number.isSafeInteger(actualEnd) || actualStart < 0 || actualStart >= actualEnd || actualEnd > lines.length)
+			throw 'Invalid Edit line range. No changes were written.';
 		const slice = lines.slice(actualStart, actualEnd);
-		if (!slice.length) throw (`file slice [${startLine}, ${endLine}] is empty!`);
 		const content = slice.join("\n");
 
 		let delta;
@@ -343,24 +401,13 @@ totalLines: ${newLines.length} (${delta >= 0 ? '+': ''}${delta})`;
 			if (count > 1) {
 				const matchLines = findStringMatchLines(content, oldText, actualStart);
 				throw (`Found ${count} occurrences of the search string at line(s) ${formatLineRanges(matchLines, countLines(oldText))}.
-The oldText must identify one location; add distinguishing surrounding lines or narrow startLine/endLine.
+The oldText must identify one location; add distinguishing surrounding lines or use Patch.
 No changes were written.`);
 			}
 
 			let effectiveSearch = oldText;
 			let effectiveReplace = newText;
 			if (count === 0) {
-				const wholeFile = lines.join('\n');
-				if (wholeFile.indexOf(oldText) >= 0) {
-					const matchLines = findStringMatchLines(wholeFile, oldText);
-					if (matchLines.length > 1) {
-						throw (`"oldText" exists outside the requested lines ${actualStart + 1}-${actualEnd}, at line(s) ${formatLineRanges(matchLines, countLines(oldText))}.
-Adjust startLine/endLine or omit them.
-No changes were written.`);
-					}
-					return edit({ path, oldText, newText }, ctx);
-				}
-
 				const reindent = findReindentedMatches(slice, oldText.split('\n'), newText.split('\n'));
 				if (reindent.matches.length > 1) {
 					const positions = reindent.matches.map(match => match.index + actualStart);
@@ -454,7 +501,8 @@ totalLines: ${lines.length + delta} (${delta >= 0 ? '+': ''}${delta})`;
 		const arr = content.split('\n');
 		arr.mtime = Date.now();
 		cache.set(absPath, arr);
-		return 'Success';
+		return `Success.
+totalLines: ${arr.length}`;
 	};
 
 	const del = filePath => cache.delete(filePath);

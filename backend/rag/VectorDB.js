@@ -1,4 +1,4 @@
-import fs from "node:fs/promises";
+import fs, {constants} from "node:fs/promises";
 import {
 	SEMANTIC_SEARCH_API_BASE,
 	SEMANTIC_SEARCH_API_KEY,
@@ -111,7 +111,7 @@ export class VectorDB {
 	constructor(filePath, dimension = SEMANTIC_SEARCH_EMBEDDING_SIZE) {
 		this.filePath = filePath;
 		this.dimension = dimension;
-		this.recordSize = ID_LENGTH + dimension * 2; // bf16
+		this.recordSize = ID_LENGTH + dimension * 2; // fp16
 
 		// 内存索引：id -> { vector: Float32Array, offset: number }
 		this.index = new Map();
@@ -128,6 +128,7 @@ export class VectorDB {
 
 	async close() {
 		await this.#ready;
+		this.pending.clear();
 		if (this.#handle != null) {
 			await this.#handle.close();
 			this.#handle = null;
@@ -151,7 +152,7 @@ export class VectorDB {
 	// ──── 初始化 ──────────────────────────────────────
 
 	async #init() {
-		this.#handle = await fs.open(this.filePath, 'a+');
+		this.#handle = await fs.open(this.filePath, constants.O_RDWR | constants.O_CREAT);
 		await this.#loadOrCreateFile();
 		await this.#initFaiss();
 	}
@@ -258,7 +259,7 @@ export class VectorDB {
 	 */
 	async set(id, text) {
 		await this.#ready;
-		const stamp = (this.pending.get(id) || 0) + 1;
+		const stamp = Symbol();
 		this.pending.set(id, stamp);
 
 		try {
@@ -285,7 +286,7 @@ export class VectorDB {
 	}
 
 	/**
-	 * 写入/更新向量（磁盘存 bf16，内存存 float32）。
+	 * 写入/更新向量（磁盘存 fp16，内存存 float32）。
 	 * 在写锁内执行，确保 offset 分配与写入的原子性。
 	 * @param {string} id
 	 * @param {Float32Array | FloatArray} vector
@@ -294,17 +295,18 @@ export class VectorDB {
 	async upsert(id, vector) {
 		await this.#ready;
 		return this.#withWriteLock(async () => {
+			if (!id || id.includes('\0') || Buffer.byteLength(id) > ID_LENGTH) throw new Error('Invalid vector ID');
 			const floatVector = vector instanceof FloatArray ? vector : new FloatArray(vector);
 			if (floatVector.length !== this.dimension) throw new Error("Dimension mismatch");
 
 			const offset = this.index.get(id)?.offset
-				?? this.freeSlots.shift()
+				?? this.freeSlots.pop()
 				?? (await this.#handle.stat()).size;
 
 			const buf = Buffer.alloc(this.recordSize);
 			buf.write(id, 'utf8');
 
-			const view = new DataView(buf.buffer, buf.byteOffset, this.dimension * 2);
+			const view = new DataView(buf.buffer, buf.byteOffset + ID_LENGTH, this.dimension * 2);
 			for (let i = 0; i < this.dimension; i++) {
 				view.setFloat16(i * 2, floatVector[i]);
 			}
@@ -322,21 +324,22 @@ export class VectorDB {
 	 */
 	async delete(id) {
 		await this.#ready;
-		if (!this.index.get(id)) return false;
+		this.pending.delete(id);
+		return this.#withWriteLock(() => this.#deleteLocked(id));
+	}
 
-		return this.#withWriteLock(async () => {
-			const item = this.index.get(id);
-			if (!item) return false;
+	async #deleteLocked(id) {
+		const item = this.index.get(id);
+		if (!item) return false;
 
-			const zeroes = Buffer.alloc(ID_LENGTH);
-			await this.#handle.write(zeroes, 0, zeroes.length, item.offset);
+		const zeroes = Buffer.alloc(ID_LENGTH);
+		await this.#handle.write(zeroes, 0, zeroes.length, item.offset);
 
-			this.freeSlots.push(item.offset);
-			this.index.delete(id);
-			await this.#faissDelete(id);
+		this.freeSlots.push(item.offset);
+		this.index.delete(id);
+		await this.#faissDelete(id);
 
-			return true;
-		});
+		return true;
 	}
 
 	/**
@@ -347,16 +350,18 @@ export class VectorDB {
 	 */
 	async rename(oldId, newId) {
 		if (oldId === newId) return;
-		if (Buffer.byteLength(newId, 'utf8') > ID_LENGTH) {
-			throw new Error(`id "${newId}" too long, max ${ID_LENGTH} bytes`);
+		if (!newId || newId.includes('\0') || Buffer.byteLength(newId, 'utf8') > ID_LENGTH) {
+			throw new Error('Invalid vector ID');
 		}
 
-		// 不存在
-		if (!await this.delete(newId)) return;
+		await this.#ready;
 
 		return this.#withWriteLock(async () => {
 			const item = this.index.get(oldId);
 			if (!item) return;
+			this.pending.delete(oldId);
+			this.pending.delete(newId);
+			await this.#deleteLocked(newId);
 
 			// 覆写定长 ID 字段（不足部分保持 0）
 			const buf = Buffer.alloc(ID_LENGTH);

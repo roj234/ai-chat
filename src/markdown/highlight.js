@@ -4,7 +4,7 @@ import './highlight-theme.css';
 import {ITEM_KEY, VirtualList} from "unconscious/common/VirtualList.js";
 import {$cleanup} from "unconscious";
 import {selectableVirtualListMixin} from "unconscious/common/selectableVirtualListMixin.js";
-import {VOID_TAGS} from "@roj234/mdstream";
+import {highlightStream} from './highlightStream.js';
 import json5 from "/common/json5-highlight.js";
 import {inspect} from "@roj234/util-inspect";
 import {patchChildren} from "/common/morphpostfix.js";
@@ -13,8 +13,6 @@ import {escapeHtmlAttr, escapeHtmlText} from "@roj234/shared/strings";
 
 hljs.registerLanguage('json5', json5);
 
-// 换成白名单
-const fullStreamableLanguages = new Set(["json"/*, "xml"*/]);
 const renderableLanguages = new Set(["html", "svg"]);
 
 const light = (newCode, language) => hljs.highlight(newCode, {
@@ -60,34 +58,6 @@ export const lightSync = (newCode, language) => {
 	let result;
 	while (!(result = gen.next()).done) ;
 	return result.value.value;
-};
-
-// 辅助工具：提取并修补不完整的 HTML 行
-const splitMultilineHTML = (rawHtml, openTagsStack = []) => {
-	const lines = rawHtml.split('\n');
-	return lines.map((lineContent, index) => {
-		// 1. 在行首补全之前未闭合的标签
-		let prefix = openTagsStack.join('');
-
-		// 2. 分析当前行新增的标签状态
-		// 匹配 <span class="..."> 或 </span>
-		const tagRegex = /<(span) class="([^"]+)">|<\/(span)>/g;
-		let match;
-		let currentLineHtml = lineContent;
-
-		while ((match = tagRegex.exec(lineContent)) !== null) {
-			if (match[1] === 'span') { // 开始标签
-				openTagsStack.push(match[0]);
-			} else if (match[3] === 'span') { // 闭合标签
-				openTagsStack.pop();
-			}
-		}
-
-		// 3. 在行尾补全闭合标签（逆序闭合）
-		let suffix = '</span>'.repeat(openTagsStack.length);
-
-		return prefix + currentLineHtml + suffix;
-	});
 };
 
 export const tokenToLineHtml = (lineArray) => lineArray.map(line => {
@@ -174,6 +144,7 @@ export const highlight = (code, language, node, is_finished, options) => {
 			const lines = code.split('\n');
 
 			const needVirtualList = lines.length > 50;
+			if (needVirtualList) node._value = code;
 
 			let virtualList;
 			const installVirtualList = () => {
@@ -241,7 +212,6 @@ export const highlight = (code, language, node, is_finished, options) => {
 				p.then(() => lightAsync(code, language, (value) => {
 					if (!needVirtualList) { node.innerHTML = tokenToLineHtml(value).join('\n'); return; }
 					node.style.height = '50lh';
-					node._value = code;
 
 					if (!virtualList) installVirtualList();
 					// noinspection JSPrimitiveTypeWrapperUsage
@@ -268,11 +238,9 @@ export const highlight = (code, language, node, is_finished, options) => {
 		}
 		const vl = node._vl;
 
-		let newCode = code.slice(cache.pos);
-		let newHtml = lightSync(newCode, language);
-
-		// 除去白名单内的流式语言（例如JSON），在单行内做增量 DOM 更新，不支持 subLanguage 比如 JS/CSS in HTML 因为没有上下文
-		let stableHtml = (fullStreamableLanguages.has(language) || newCode.includes("\n")) && trimLastTopLevelElement(newHtml);
+		const newCode = code.slice(cache.pos);
+		const {stable, pending, length} = highlightStream(newCode, language);
+		let newHtml = tokenToLineHtml(pending).join('\n');
 
 		const staging = cache.work;
 		const syncStagingArea = () => {
@@ -284,48 +252,23 @@ export const highlight = (code, language, node, is_finished, options) => {
 			if (last && last.lastElementChild !== staging)
 				last.append(staging);
 		};
+		if (length) {
+			const lines = tokenToLineHtml(stable);
+			vl.items.at(-1).s += lines[0];
+			for (let i = 1; i < lines.length; i++) vl.items.push({s: lines[i]});
+			vl.render();
+			cache.pos += length;
+		}
 		syncStagingArea();
 
-		success: {
-			// FIXME 用新的 tokens 数组优化掉这些
-			if (stableHtml) {
-				for (let reduced = 1; reduced < Math.min(250, newCode.length); reduced++) {
-					const testLength = newCode.length - reduced;
-					// 尽可能长的匹配字符串
-					// 二分可以得到近似结果，但事实上不是线性关系，所以得不到精确结果
-					const testHtml = lightSync(newCode.slice(0, testLength), language);
-
-					// 后续依赖，如 'a(' 的 a 被高亮为函数但 '(' 本身不高亮
-					if (!testHtml.startsWith(stableHtml)) break;
-
-					if (testHtml === stableHtml) {
-						const lines = splitMultilineHTML(testHtml);
-
-						vl.items.at(-1).s += lines.shift();
-						vl.items.push(...lines.map(i => ({s:i})));
-						vl.render();
-						syncStagingArea();
-
-						cache.pos += testLength;
-
-						newHtml = newHtml.slice(stableHtml.length);
-						break success;
-					}
-				}
-			}
-
-			// 强制换行，避免长文本行性能崩溃
-			if (newCode.length > 500) {
-				syncStagingArea();
-
-				const sumHtml = vl.items.at(-1).s += newHtml;
-				staging.insertAdjacentHTML("beforebegin", newHtml);
-				const dom = vl.getValue(vl.items.length-1);
-				if (dom) dom[ITEM_KEY] = sumHtml; // 更新虚拟列表内的key
-
-				cache.pos += newCode.length;
-				newHtml = '';
-			}
+		// 超长单行兜底。
+		if (!length && newCode.length > 500 && pending.length === 1) {
+			const sumHtml = vl.items.at(-1).s += newHtml;
+			staging.insertAdjacentHTML('beforebegin', newHtml);
+			const dom = vl.getValue(vl.items.length - 1);
+			if (dom) dom[ITEM_KEY] = sumHtml;
+			cache.pos += newCode.length;
+			newHtml = '';
 		}
 
 		// 动态部分：只重建变化的那部分，其余节点原地保留（避免打断流式输出时的选区）
@@ -389,66 +332,6 @@ export const highlightJsonLike = (obj, maxChars = 10000, maxStringLen = 1000) =>
 	if (str.length > maxChars) str = str.slice(0, maxChars) + "\n/* 与 " + (str.length - maxChars) + " 额外字符 */";
 
 	return lightSync(str, 'json5');
-};
-
-/**
- *
- * @param {string} originalHtml
- * @return {string|false}
- */
-const trimLastTopLevelElement = originalHtml => {
-	//if (typeof originalHtml !== 'string') return false;
-
-	// 纯文本
-	const lastTag = originalHtml.lastIndexOf('>') + 1;
-	if (!lastTag) return '';
-
-	// 尾部文本
-	const trailer = originalHtml.slice(lastTag);
-	if (trailer.trim()) {
-		if (!trailer.includes('<'))
-			return originalHtml.slice(0, lastTag);
-
-		console.error("未闭合的标签", trailer);
-		return false;
-	}
-
-	const tagRegex = /^<\/?([a-zA-Z][a-zA-Z0-9-]*).*?\/?>/;
-	const tagStack = [];
-	let i = originalHtml.length;
-
-	while (true) {
-		const prev = originalHtml.lastIndexOf('<', i-1);
-		if (prev < 0) {
-			console.error("未打开的标签", tagStack[tagStack.length-1]);
-			return false;
-		}
-
-		const match = tagRegex.exec(originalHtml.slice(prev, i));
-		if (!match) {
-			console.error("非法的标签", originalHtml.slice(prev, i));
-			return false;
-		}
-		i = prev;
-
-		const [m, tagName] = match;
-		if (m.startsWith("</")) {
-			// closing
-			tagStack.push(tagName);
-		} else {
-			if (!VOID_TAGS.has(tagName) && !m.endsWith("/>")) {
-				const expectedTag = tagStack.pop();
-				if (expectedTag !== tagName) {
-					console.error("不匹配的标签", expectedTag, tagName);
-					return false;
-				}
-			}
-
-			if (tagStack.length === 0) break;
-		}
-	}
-
-	return originalHtml.slice(0, i);
 };
 
 /**

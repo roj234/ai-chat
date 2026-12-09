@@ -58,12 +58,13 @@ export class ProxyResumeManager {
 
 		if (logPath && !this._fileName) {
 			const fileName = `${logPath}/${encodeURIComponent(id)}_${now%1000}.jsonl`;
+			const body = this.body;
 			this._fileName = fileName;
 			this._append = fs.mkdir(logPath, {recursive: true})
 				/*.then(() => fs.appendFile(fileName, JSON.stringify({
 					key: owner.
 				})))*/
-				.then(() => this.body != null && fs.appendFile(fileName, this.body))
+				.then(() => body != null && fs.appendFile(fileName, body))
 				.catch(err => log('写请求体失败', this.keyId, id, err));
 			this.body = null;
 		}
@@ -237,7 +238,10 @@ export function registerResumeRoutes(router, debugSecret) {
 		event.on('data', onData);
 		event.once('end', onEnd);
 
-		res.on('close', () => event.off('data', onData));
+		res.once('close', () => {
+			event.off('data', onData);
+			event.off('end', onEnd);
+		});
 	});
 	router.post('/abort/:id', (ctx) => {
 		const {id} = ctx.params;

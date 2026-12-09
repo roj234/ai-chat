@@ -12,3 +12,5 @@ export const EVENT_BUS = {
 
 /** 响应式消息数组（BranchManager 里只会跟 path 比引用） */
 export const messages = {value: []};
+
+export const auxMainlyTouch = true;

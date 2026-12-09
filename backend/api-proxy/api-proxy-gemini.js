@@ -411,7 +411,7 @@ export async function geminiProxyHandler(body, target, logPath, ctx, moderationH
 		Object.assign(completion, extra);
 	};
 
-	let stopped, usage;
+	let usage;
 	try {
 		await sseFetch(base+endpoint, {
 			//key: target.authorization,
@@ -439,7 +439,7 @@ export async function geminiProxyHandler(body, target, logPath, ctx, moderationH
 			const usageMetadata = event.usageMetadata;
 			if (usageMetadata) {
 				usage = convertUsage(usageMetadata);
-				if (stopped && usage) emit({}, {usage});
+				if (completion.choices[0].finish_reason && usage) emit({}, {usage});
 			}
 
 			const candidate = event.candidates?.[0];
@@ -535,7 +535,7 @@ export async function geminiProxyHandler(body, target, logPath, ctx, moderationH
 					}*/
 				}
 
-				ctx.res.write(`data: ${JSON.stringify({ choices: [{index: 0, ...data}], usage })}\n\n`);
+				pm.send(JSON.stringify({ choices: [{index: 0, ...data}], usage }));
 				Object.assign(completion.choices[0], data);
 				completion.usage = usage;
 			}

@@ -40,7 +40,7 @@ export class EventBus {
 		const h = this.#events.get(event);
 		if (!h) return;
 		h.delete(handler);
-		if (!h.size) this.#events.delete(event, true);
+		if (!h.size) this.#events.delete(event, !this.#events.getChildren(event).c?.size);
 	}
 	/**
 	 *

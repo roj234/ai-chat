@@ -6,6 +6,7 @@
 class RPMLimiter {
 	#windowMs;
 	#hits = [];
+	#head = 0;
 	#tokens = 0;
 
 	constructor(windowMs) {
@@ -16,14 +17,16 @@ class RPMLimiter {
 		const now = Date.now();
 		const cutoff = now - this.#windowMs;
 
-		const pos = this.#hits.findIndex(s => s.time > cutoff);
-		this.#hits.slice(0, pos).forEach(state => {
+		while (this.#head < this.#hits.length && this.#hits[this.#head].time <= cutoff) {
+			const state = this.#hits[this.#head++];
 			state.stale = true;
 			this.#tokens -= state.tokens ?? 0;
-		});
-
-		this.#hits = pos < 0 ? [] : this.#hits.slice(pos);
-		if (this.#hits.length >= rpm) return false;
+		}
+		if (this.#head && this.#head * 2 >= this.#hits.length) {
+			this.#hits = this.#hits.slice(this.#head);
+			this.#head = 0;
+		}
+		if (this.#hits.length - this.#head >= rpm) return false;
 
 		const state = {time: now};
 		this.#hits.push(state);
@@ -31,11 +34,9 @@ class RPMLimiter {
 	}
 
 	tpm(tpm, state, tokens) {
-		if (state.stale || this.#tokens + tokens > tpm) return false;
-
-		const prev = state.tokens;
-		if (prev != null) this.#tokens -= prev;
-		this.#tokens += tokens;
+		const next = this.#tokens - (state.tokens ?? 0) + tokens;
+		if (state.stale || next > tpm) return false;
+		this.#tokens = next;
 
 		state.tokens = tokens;
 		return true;

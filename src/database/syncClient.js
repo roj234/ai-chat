@@ -155,7 +155,7 @@ export const initSync = (address) => new Promise((resolve, reject) => {
 		EVENT_BUS.post(['syncBegin'], sendToSyncServer);
 	};
 	ws.onclose = () => {
-		reject();
+		reject(new Error("连接失败"));
 		RMI?.close();
 		EVENT_BUS.post(['syncEnd']);
 

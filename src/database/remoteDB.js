@@ -243,6 +243,7 @@ export const getMessages = async conversation => {
 	return metadata.then(json => {
 		_copyConversationData(conversation, json);
 		conversation.id = id;
+		EVENT_BUS.post(['convSync'], conversation);
 		return messages.catch(err => {
 			if (err.status !== 304) throw err;
 			return cached;
@@ -286,9 +287,7 @@ export const initialize = async (urlOnly) => {
 		if (urlOnly) return;
 	}
 
-	EVENT_BUS.on(['kvs'], (name, path) => {
-		kvsCache.delete(path[1]+':'+name);
-	});
+	EVENT_BUS.on(['kvs'], invalidateKvsCache);
 
 	batched("version")().catch(err => {
 		if (err.startsWith?.("unknown")) return ['Legacy'];
@@ -327,6 +326,9 @@ const u_deleteKVList = batched("kvs/delete");
 
 /** @type {Map<string, AiChat.IDBKVList & Object>} */
 const kvsCache = new LRUCache(100);
+const invalidateKvsCache = (name, path) => {
+	kvsCache.delete(path[1]+':'+name);
+};
 
 /**
  * @param {string} type

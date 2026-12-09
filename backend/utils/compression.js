@@ -211,7 +211,7 @@ function compressIfEnabled(data, schema) {
 					[constants.BROTLI_PARAM_QUALITY]: DB_COMPRESS_LEVEL,
 				},
 			}, (error, compressed) => {
-				if (error) reject(error);
+				if (error) return reject(error);
 
 				if (compressed.length + 1 < packed.length) {
 					const header = Buffer.allocUnsafe(1);
@@ -233,12 +233,14 @@ const RD_DICT = ['rs_'];
 export const compressMessage = (data) => {
 	const details = data?.reasoning_details;
 	if (Array.isArray(details)) {
-		for (const item of details) {
+		const reasoning_details = details.map(item => ({...item}));
+		for (const item of reasoning_details) {
 			for (const key of RD_KEYS) {
 				const data = item[key];
 				if (typeof data === 'string') item[key] = key === 'id' ? compressStr(data, RD_DICT) : compressBase64(data);
 			}
 		}
+		data = {...data, reasoning_details};
 	}
 	return compressIfEnabled(data, message_schema)
 };

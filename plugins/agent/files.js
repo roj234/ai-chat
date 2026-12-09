@@ -1,3 +1,4 @@
+import {parseUnifiedHunk} from "/common/fs-common.js";
 import {getToolParameters, prefixTitle, registerToolset, toolset} from "/src/toolset.js";
 import {messages, selectedConversation, updateMessageUI} from "/src/states.js";
 import {$update, debugSymbol, unconscious} from "unconscious";
@@ -251,45 +252,11 @@ const Append = {
 	}
 };
 
-// ============ 解析器：Unified Diff Hunk → oldText/newText ============
-function parseUnifiedHunk(text) {
-	const lines = String(text == null ? "" : text).split("\n");
-	const hunks = [];
-	let cur = null;
-	const close = () => {
-		if (cur && (cur.old.length || cur.new.length)) hunks.push(cur);
-		cur = null;
-	};
-
-	for (const raw of lines) {
-		if (/^@@/.test(raw)) {                 // hunk 表头：行号只是提示，不校验
-			close();
-			cur = { old: [], new: [] };
-			continue;
-		}
-		if (raw.startsWith("\\")) continue;    // “\ No newline at end of file”
-		if (/^---\s/.test(raw) || /^\+\+\+\s/.test(raw)) continue; // 补丁文件头，忽略
-
-		if (cur == null) {
-			if (/^[ +-]/.test(raw)) cur = { old: [], new: [] };
-			else continue;
-		}
-
-		const body = raw.length > 0 ? raw.slice(1) : "";
-		if (raw.startsWith(" "))      { cur.old.push(body); cur.new.push(body); }        // 锚点：两边共有
-		else if (raw.startsWith("-")) { cur.old.push(body); }                            // 删除
-		else if (raw.startsWith("+")) { cur.new.push(body); }                            // 插入
-		else { close(); }                                                               // 非法行，结束 hunk
-	}
-	close();
-	return hunks.map(h => ({ oldText: h.old.join("\n"), newText: h.new.join("\n") }));
-}
-
 const patchHandler = fileAccess("patch");
 const patchDiffHandler = (par) => {
 	const diff = [];
 	parseUnifiedHunk(par.diff)
-		.filter(i => i.oldText !== i.newText)
+		.filter(i => i.oldText !== i.newText || i.oldBlank !== i.newBlank)
 		.forEach(({oldText, newText}) => {
 			diff.push({ type: "hunk", text: par.path })
 			diff.push(...makeDiff(oldText, newText));
@@ -333,9 +300,7 @@ const Edit = {
 	name: "Edit",
 	description:
 		"Atomically find and replace text within a file." +
-		" Use optional 1-based inclusive `startLine` and `endLine` to narrow the scope." +
-		" When `replaceAll` is true, replaces all occurrences in that range." +
-		" When `replaceAll` is false, it must occur exactly once in that range.",
+		" oldText must occur exactly once unless replaceAll is true (entire file). Use Patch for repeated text.",
 	script: fileAccess("edit"),
 	title: diffTitleRenderer("修改", editDiffHandler),
 	renderInput: diffContentRenderer(editDiffHandler),
@@ -364,8 +329,6 @@ const Edit = {
 			path: { type: "string" },
 			oldText: { type: "string" },
 			newText: { type: "string" },
-			startLine: { type: "integer" },
-			endLine: { type: "integer" },
 			replaceAll: { type: "boolean", default: false }
 		},
 		required: ["path", "oldText", "newText"]

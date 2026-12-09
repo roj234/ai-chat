@@ -47,6 +47,8 @@ registerHooks({
 		if (url) {
 			const stub = STUB_MAP.get(relId(url));
 			if (stub) return {url: stubUrl(stub), shortCircuit: true, format: "module"};
+			// 后端测试只用仓库模板，不读取本机私有配置。
+			if (relId(url) === 'backend/config.js') return {url: new URL('backend/config.default.js', ROOT).href, shortCircuit: true, format: 'module'};
 			// 别名本身也要能解析（原文件存在且是 ESM）
 			if (specifier.startsWith("/")) {
 				return {url: url.href, shortCircuit: true, format: "module"};

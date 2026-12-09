@@ -12,9 +12,9 @@ import {
 	SW_Uninstall
 } from "./common/sw-protocol.js";
 
-const CACHE_NAME = 'blob-cache-v1';
+const CACHE_NAME = 'blob-cache-v2';
 const CACHE_NAME_ASSETS = 'assets-cache-v1';
-const BLOB_URL_PATTERN = /\/api\/v2.*\/blob\/[a-zA-Z0-9\-_]+/;
+const BLOB_URL_PATTERN = /\/api\/v2.*\/blob\/([a-zA-Z0-9_-]{43})\/?$/;
 const ASSETS_URL_PATTERN = /\/assets\/[a-zA-Z0-9\-_.\/]+\.(?:js|mjs|css|png|woff2)$/;
 
 // ===== 生命周期 =====
@@ -25,8 +25,9 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
 	event.waitUntil(Promise.all([
 		self.clients.claim(),
-		// 更新版本时清除缓存
-		caches.delete(CACHE_NAME_ASSETS)
+		caches.delete(CACHE_NAME_ASSETS),
+		// FIXME 过完2026年就删
+		initBlobCache(),
 	]));
 });
 
@@ -39,10 +40,12 @@ self.addEventListener('fetch', (event) => {
 
 	if (request.url.startsWith(vfsScope)) {
 		event.respondWith(handleVfsRequest(request, event));
+		return;
 	}
 
-	if (!IS_ANDROID_BUILD && !import.meta.env.DEV) {
-		const url = new URL(request.url);
+	if (import.meta.env.DEV) return;
+	const url = new URL(request.url);
+	if (!IS_ANDROID_BUILD) {
 		url.search = url.hash = '';
 
 		if (request.mode === 'navigate' && isIndexUrl(url.href)) {
@@ -55,11 +58,14 @@ self.addEventListener('fetch', (event) => {
 		}
 	}
 
-	if (!import.meta.env.DEV && BLOB_URL_PATTERN.test(request.url)) {
+	const match = BLOB_URL_PATTERN.exec(url.pathname);
+	if (match) {
+		// 仅用于 Cache Storage 和 LRU，网络请求仍使用原始 URL。
+		const key = `https://aint.lan/blobs/${match[1]}`;
 		if (request.method === 'GET') {
-			event.respondWith(handleGetBlobRequest(request, event));
+			event.respondWith(handleGetBlobRequest(request, event, key, match[1]));
 		} else if (request.method === 'POST') {
-			event.respondWith(handleSetBlobRequest(request, event));
+			event.respondWith(handleSetBlobRequest(request, event, key));
 		}
 	}
 });
@@ -96,10 +102,7 @@ const RPC = (type, payload) => new Promise((resolve) => {
  * @param {FetchEvent} event
  */
 const handleVfsRequest = async (request, event) => {
-	// TODO 支持修改文件的请求 PUT PATCH 等等
-	if (request.method !== 'GET') {
-		return new Response("", { status: 503 });
-	}
+	if (request.method !== 'GET') return new Response("", { status: 405 });
 
 	const parts = request.url.slice(vfsScope.length).split('/');
 	const vfsId = parts.shift();
@@ -202,7 +205,6 @@ const handleVfsRequest = async (request, event) => {
 	}
 };
 
-
 /** 默认容量 = 最大容量, 500 MB */
 let CACHE_CAPACITY = 500<<20;
 const SUMSIZE = '_sumSize_';
@@ -224,6 +226,24 @@ const db = new Promise((resolve, reject) => {
 
 // 每次构建更新，触发activate事件
 db[APP_VERSION+"/"+BUILD_NUMBER];
+
+// 仅首次切换缓存版本时清空旧 URL 索引和容量统计。版本标记不参与 time 索引。
+async function initBlobCache() {
+	await caches.delete('blob-cache-v1');
+	const tx = (await db).transaction('caches', 'readwrite');
+	const store = tx.objectStore('caches');
+	const req = store.get(CACHE_NAME);
+	req.onsuccess = () => {
+		if (req.result) return;
+		store.clear();
+		store.put({ url: CACHE_NAME });
+		store.put({ url: SUMSIZE, size: 0 });
+	};
+	return new Promise((resolve, reject) => {
+		tx.oncomplete = resolve;
+		tx.onabort = () => reject(tx.error);
+	});
+}
 
 // ===== 首页离线回退 =====
 
@@ -296,8 +316,9 @@ const handleAssetRequest = async (request, event) => {
  * 处理 POST 请求，上传成功后预缓存
  * @param {Request} request
  * @param {FetchEvent} event
+ * @param {string} key
  */
-const handleSetBlobRequest = async (request, event) => {
+const handleSetBlobRequest = async (request, event, key) => {
 	const blob = await request.blob();
 
 	const response = await fetch(request.url, {
@@ -320,10 +341,7 @@ const handleSetBlobRequest = async (request, event) => {
 
 		const cloned = new Response(blob, {headers});
 		const cache = await caches.open(CACHE_NAME);
-		let input = request.url;
-		let pos = input.indexOf('?');
-		const fakeRequest = new Request(pos > 0 ? input.slice(0, pos) : input, { method: 'GET' });
-		handleAddCache(event, fakeRequest, cloned, cache);
+		handleAddCache(event, key, cloned, cache);
 	}
 	return response;
 };
@@ -332,35 +350,33 @@ const handleSetBlobRequest = async (request, event) => {
  * 处理匹配的 blob 请求（缓存优先）
  * @param {Request} request
  * @param {FetchEvent} event
+ * @param {string} key
+ * @param {string} hash
  * @returns {Promise<Response>}
  */
-const handleGetBlobRequest = async (request, event) => {
+const handleGetBlobRequest = async (request, event, key, hash) => {
 	const cache = await caches.open(CACHE_NAME);
-	const cachedResponse = await cache.match(request);
+	const cachedResponse = await cache.match(key);
 
 	if (cachedResponse) {
-		event.waitUntil(updateAccessTime(request.url));
+		event.waitUntil(updateAccessTime(key));
 		return cachedResponse;
 	}
 
-	// 浏览器可能发起 opaque 请求，比如背景图
-	const networkResponse = await fetch(request.url, { mode: 'cors' });
-	if (networkResponse.ok) {
-		const clonedResponse = networkResponse.clone();
-		handleAddCache(event, request, clonedResponse, cache);
-	}
-
+	// 这不标准（Base64URL）但浏览器支持
+	const networkResponse = await fetch(request.url, { mode: 'cors', integrity: 'sha256-'+hash });
+	if (networkResponse.ok) handleAddCache(event, key, networkResponse.clone(), cache);
 	return networkResponse;
 };
 
-const handleAddCache = (event, request, response, cache) => {
+const handleAddCache = (event, key, response, cache) => {
 	const size = parseInt(response.headers.get('content-length'), 10) || 0;
 	if (size > CACHE_CAPACITY) return;
 
 	event.waitUntil(
 		Promise.all([
-			addToCache(request.url, size),
-			cache.put(request, response)
+			addToCache(key, size),
+			cache.put(key, response)
 		]).then(() => trimCache(CACHE_CAPACITY))
 	);
 };
@@ -368,7 +384,6 @@ const handleAddCache = (event, request, response, cache) => {
 
 /**
  * 添加缓存条目，更新 currentSize
- * 若 URL 已存在则替换，正确调整大小差量
  * @param {string} url
  * @param {number} size
  */
@@ -396,38 +411,10 @@ async function addToCache(url, size) {
 }
 
 /**
- * 更新指定 URL 的访问时间（不改变总容量）
- * @param {string} url
+ * 更新指定缓存条目的访问时间
+ * @param {string} url 虚拟缓存键
  */
-const updateAccessTime = async url => {
-	const getReq = (await db).transaction('caches', 'readonly').objectStore('caches').get(url);
-	return new Promise((resolve, reject) => {
-		getReq.onsuccess = () => {
-			const entry = getReq.result;
-			if (entry && Date.now() - entry.time > 60000) {
-				return resolve(checkValidity(url));
-			}
-			resolve();
-		};
-		getReq.onerror = reject;
-	});
-};
-
-/**
- *
- * @param {string} url
- * @return {Promise<unknown>}
- */
-async function checkValidity(url) {
-	let status;
-	try {
-		status = (await fetch(url, {headers: {Range: 'bytes=0-0'}})).status;
-	} catch (err) {
-		console.error('[SW] checkValidity err', err);
-		return;
-	}
-	const fail = status >= 400;
-
+const updateAccessTime = async (url) => {
 	const tx = (await db).transaction('caches', 'readwrite');
 	const store = tx.objectStore('caches');
 
@@ -436,35 +423,18 @@ async function checkValidity(url) {
 		const entry = getReq.result;
 		if (!entry) return;
 
-		if (!fail) {
-			console.log('[SW] Touch '+url);
-			entry.time = Date.now();
+		const now = Date.now();
+		if (now - entry.time > 60000) {
+			entry.time = now;
 			store.put(entry);
-			return;
 		}
-
-		console.log('[SW] Delete '+url);
-		store.delete(entry.url);
-
-		const sizeReq = store.get(SUMSIZE);
-		sizeReq.onsuccess = () => {
-			const sumSize = sizeReq.result;
-			sumSize.size -= entry.size;
-			store.put(sumSize);
-		};
 	};
 
-	const promises = [
-		new Promise((resolve, reject) => {
-			tx.oncomplete = resolve;
-			tx.onerror = reject;
-		})
-	];
-
-	if (fail) promises.push(caches.open(CACHE_NAME).then(cache => cache.delete(url)));
-
-	return Promise.all(promises);
-}
+	await new Promise((resolve, reject) => {
+		tx.oncomplete = resolve;
+		tx.onerror = reject;
+	});
+};
 
 // ===== 容量管理 =====
 

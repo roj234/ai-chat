@@ -30,9 +30,8 @@ namespace AiChatBackend {
         req: import("node:http").IncomingMessage,
         res: import("node:http").ServerResponse,
 
-        getVariable(name: string): Promise<any> | null;
-        setVariable(name: string): ((value: any) => void);
-        variables: Function[];
+        _conversationId?: number;
+        _messageId?: number;
     } & User;
 
     type ModerationHandler = (target: SSEProxyTarget, ctx: RouteContext) => [

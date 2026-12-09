@@ -14,3 +14,5 @@ export const getTextContent = m => {
 		? content.filter(e => e.type === "text").map(e => e.text).join("\n\n")
 		: typeof content === "string" ? content : null;
 };
+
+export const prettyError = String;

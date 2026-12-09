@@ -3,3 +3,6 @@ export const getImmediateMessages = () => [];
 
 export const dirtyMessages = [];
 export const markMessageDirty = m => { dirtyMessages.push(m); };
+
+export const uploadBlob = async file => file.name;
+export const getBlob = async ref => ref;

@@ -118,7 +118,8 @@ export function interactiveLogin(message) {
 	console.log(`   (60 秒后自动拒绝)\n`);
 
 	return [code, promise, () => {
-		if (pendingMap.delete(code)) {
+		if (pendingMap.get(code)?.[2] === timer && pendingMap.delete(code)) {
+			clearTimeout(timer);
 			const ex = `配对请求 #${code} 已取消`;
 			console.log(ex);
 			reject(new DOMException(ex));

@@ -121,9 +121,10 @@ export async function generateThumb(
             buf = await viaSharp(input, px);
         } catch {}
     }
-    if (thumbBackend.has('ffmpeg')) {
+    if (!buf && thumbBackend.has('ffmpeg')) {
         buf = await viaFfmpeg(input, px);
-    } else {
+    }
+    if (!buf) {
         throw new DOMException('没有可用的后端');
     }
 
@@ -201,8 +202,10 @@ export class ThumbnailManager {
 
         if (this.inflight.has(taskId)) return this.inflight.get(taskId);
 
-        while (this.inflight.size >= this._threads)
-            await Promise.race(this.inflight.values());
+        while (this.inflight.size >= this._threads) {
+            await Promise.race(this.inflight.values()).catch(() => {});
+            if (this.inflight.has(taskId)) return this.inflight.get(taskId);
+        }
 
         const p = (async () => {
             try {

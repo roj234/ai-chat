@@ -55,7 +55,7 @@ export function registerVectorDBRoutes(router, dataPath) {
 		try {
 			const entries = await fs.readdir(dir, { withFileTypes: true });
 			for (const entry of entries) {
-				if (!entry.isFile()) continue;
+				if (!entry.isFile() || !entry.name.endsWith('.db')) continue;
 
 				const dbName = entry.name.slice(0, -3);
 				const stat = await fs.stat(path.join(entry.parentPath, entry.name));
@@ -82,13 +82,14 @@ export function registerVectorDBRoutes(router, dataPath) {
 	router.post("/vectordb/create", async (ctx) => {
 		const { name, dimension } = await ctx.readAsObject();
 		if (!validateName(name)) {
-			return ctx.send(400, { error: "invalid name: must be 1-64 chars, [a-zA-Z0-9_.-]" });
+			return ctx.send(400, { error: "invalid name: must be 3-64 chars, [a-zA-Z0-9_-]" });
 		}
 		if (dimension != null && (!Number.isInteger(dimension) || dimension < 1 || dimension > 8192)) {
 			return ctx.send(400, { error: "invalid dimension: must be 1-8192" });
 		}
 
 		const db = await getDB(ctx, name, dimension);
+		await db.ready;
 		ctx.send(200, { name, dimension: db.dimension });
 	});
 
@@ -141,8 +142,7 @@ export function registerVectorDBRoutes(router, dataPath) {
 		let deleted = 0;
 		for (const id of ids) {
 			if (typeof id !== "string") continue;
-			await db.delete(id);
-			deleted++;
+			if (await db.delete(id)) deleted++;
 		}
 
 		ctx.send(200, { deleted });
@@ -156,6 +156,7 @@ export function registerVectorDBRoutes(router, dataPath) {
 		if (!text || typeof text !== "string") return ctx.send(400, { error: "text required" });
 
 		const db = await getDB(ctx, dbName);
+		if (!Number.isInteger(topK) || topK < 1) return ctx.send(400, { error: "invalid topK" });
 		const results = await db.query(text, topK, threshold);
 
 		ctx.send(200, results);

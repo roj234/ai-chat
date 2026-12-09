@@ -214,10 +214,8 @@ export async function createApp(dataPath, apiPath = "api", workspacePath) {
 			return;
 		}
 
-		const rejectors = ctx.variables;
 		const sync = router.sync;
-		let out = [];
-		const promises = [];
+		const out = [];
 		for (const [func, value] of body) {
 			let result;
 			const handler = batchTypes[func];
@@ -225,29 +223,9 @@ export async function createApp(dataPath, apiPath = "api", workspacePath) {
 				result = { error: "unknown function "+func };
 			} else {
 				try {
-					const resp = await handler(value, ctx);
-					//let toReject = [...rejectors];
-					rejectors.length = 0;
-
-					/*if (resp instanceof Promise) {
-						const size = out.length;
-						promises.push(resp.catch(e => {
-							toReject.forEach(reject => reject(e));
-							console.error(e);
-							return { error: e.message };
-						}).then(result => {
-							toReject.forEach(reject => reject("No value specified"));
-							out[size] = result;
-							sync?.onBatch(ctx, func, value, result);
-						}));
-					} else */{
-						result = resp;
-						sync?.onBatch(ctx, func, value, result);
-					}
+					result = await handler(value, ctx);
+					sync?.onBatch(ctx, func, value, result);
 				} catch (e) {
-					rejectors.forEach(reject => reject(e));
-					rejectors.length = 0;
-
 					console.error(e);
 					result = { error: e.message };
 				}
@@ -255,7 +233,6 @@ export async function createApp(dataPath, apiPath = "api", workspacePath) {
 			out.push(result);
 		}
 
-		await Promise.all(promises);
 		return out;
 	}
 

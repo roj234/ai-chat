@@ -2,7 +2,9 @@
 export const toasts = [];
 
 export const showToast = (message, type = "info") => {
-	toasts.push({message, type});
+	const toast = {message, type};
+	toasts.push(toast);
+	return () => { toast.closed = true; };
 };
 
 export const clearToasts = () => { toasts.length = 0; };

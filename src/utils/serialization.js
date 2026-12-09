@@ -16,6 +16,7 @@ const beforeUpload = (val, n) => {
 const afterUpload = (hash) => {
 	if (!--uploadingHashes) {
 		closeToast?.();
+		closeToast = null;
 	}
 };
 

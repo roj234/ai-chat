@@ -275,7 +275,8 @@ const safeCreateAssistant = async (name) => {
  * @returns {Promise<void>}
  */
 export const createAssistant = async _name => {
-	const {systemPrompt, messages, type, name, time, meta, ...conv} = await kvListGet(PROFILE_KVS_ID, _name);
+	let {systemPrompt, messages, type, name, time, meta, ...conv} = await kvListGet(PROFILE_KVS_ID, _name);
+	conv = structuredClone(conv);
 	conv.time = Date.now();
 	conv.meta = { profile: _name };
 	if (config.temporaryChat) {
@@ -286,7 +287,7 @@ export const createAssistant = async _name => {
 		...conv.overrides,
 		systemPrompt: `{{profile:${_name}}}`
 	}
-	await importConversationData(conv, messages);
+	await importConversationData(conv, structuredClone(messages));
 };
 
 

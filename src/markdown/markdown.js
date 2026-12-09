@@ -21,9 +21,9 @@ export const HTMLTagKinds = {
 
 const mdParserOptions = {
 	allowedTags: HTMLTagKinds.basic,
-	parseQuotes: true,
+	quotedText: true,
 	preserveLineBreaks: true,
-	allowNestedCodeFence3: true
+	allowNestedBacktickFences: true
 }
 
 /**
@@ -100,7 +100,7 @@ export const renderMarkdownToString = (md, plaintext, options) => {
 	});
 	const parser = createMarkdownParser(renderer, {
 		...mdParserOptions,
-		parseQuotes: false,
+		quotedText: false,
 		...options
 	});
 	parser.write(md);
@@ -165,34 +165,31 @@ export const createStreamingMarkdownParser = (output, options) => {
 	);
 };
 
-function STATE(parser) {
-	let buf = '';
+function frameStream(parser) {
+	let source = '';
 	let pos = 0;
-	let end = false;
+	let ended = false;
+	let scheduled = false;
 
-	const update = () => {
-		let lim = pos + SLICE_PER_FRAME;
-		const len = buf.length;
-		parser.write(buf.slice(pos, Math.min(lim, len)));
-		if (lim >= len) {
-			lim = len;
-			if (end) parser.end();
-		} else {
-			requestAnimationFrame(update)
-		}
-		pos = lim;
+	function update() {
+		const prevPos = pos;
+		pos = Math.min(pos + SLICE_PER_FRAME, source.length);
+		parser.write(source.slice(prevPos, pos));
+		scheduled = pos < source.length;
+		if (scheduled) requestAnimationFrame(update);
+		else if (ended) parser.end();
 	}
 
 	return {
 		set(text) {
-			buf = text;
-			update();
+			source = text;
+			if (!scheduled) update();
 		},
 		end() {
-			if (pos === buf.length) parser.end();
-			end = true;
+			ended = true;
+			if (!scheduled) parser.end();
 		}
-	}
+	};
 }
 
 /**
@@ -213,7 +210,7 @@ export const createMarkdownStream = () => {
 
 			dom.replaceChildren();// 这个给AntiSlop的重试循环用
 
-			parser = STATE(createStreamingMarkdownParser(dom, options));
+			parser = frameStream(createStreamingMarkdownParser(dom, options));
 		}
 		if (!str || !parser) return;
 

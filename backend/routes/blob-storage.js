@@ -77,25 +77,8 @@ export function registerBlobRoutes(router, batcher, blobDir) {
 			blobDB.exec(SCHEMA+`
 PRAGMA user_version = `+DB_VERSION);
 		} else if (user_version < DB_VERSION) {
-			if (user_version <= 1) {
-				blobDB.exec('BEGIN IMMEDIATE;\n'+SCHEMA);
-
-				const backfill = blobDB.prepare(`INSERT INTO blob_refs (user, hash, name, created) SELECT ?, hash, name, lastModified FROM blobs`);
-				for (const user of listUsers(dataPath)) backfill.run(user);
-
-				blobDB.exec(`
-CREATE TABLE blobs2 (
-    hash BLOB PRIMARY KEY,
-    type TEXT NOT NULL,
-    size INTEGER NOT NULL
-) WITHOUT ROWID;
-
-INSERT INTO blobs2 (hash, size, type) SELECT hash, size, type FROM blobs;
-DROP TABLE blobs;
-ALTER TABLE blobs2 RENAME TO blobs;
-
-COMMIT;`)
-			}
+			if (user_version < 2) throw new Error("您的Blob数据版本过低，自动升级已经不被支持（说真的v4之前还有第三个人用？）");
+			console.log("正在更新Blob数据 目标版本",DB_VERSION,"当前版本",user_version);
 
 			blobDB.exec(`PRAGMA user_version = `+DB_VERSION);
 		}

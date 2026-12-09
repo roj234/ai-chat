@@ -324,10 +324,13 @@ export async function registerFsRoutes(router, allowExec, dataPath) {
 				const size = (await safeStat(safePath)).size;
 				if (size) {
 					const fd = await fsp.open(safePath, 'r');
-					const buf = Buffer.allocUnsafe(1);
-					await fd.read(buf, 0, 1, size - 1);
-					await fd.close();
-					needNewline = buf[0] !== 0x0a;
+					try {
+						const buf = Buffer.allocUnsafe(1);
+						const {bytesRead} = await fd.read(buf, 0, 1, size - 1);
+						needNewline = bytesRead === 1 && buf[0] !== 0x0a;
+					} finally {
+						await fd.close();
+					}
 				}
 			} catch {}
 		}
@@ -422,7 +425,6 @@ export async function registerFsRoutes(router, allowExec, dataPath) {
 		await fsp.mkdir(path.dirname(safePath), { recursive: true });
 
 		let isAppend = ctx.url.pathname.endsWith("/appendRaw");
-		let needPart; // not implemented
 		let start, length, totalSize;
 
 		const range = ctx.req.headers['content-range'];
@@ -434,7 +436,7 @@ export async function registerFsRoutes(router, allowExec, dataPath) {
 			const end = match[2] ? parseInt(match[2], 10) : Infinity;
 			totalSize = match[3] ? parseInt(match[3], 10) : null;
 			if (end < start || (totalSize != null && end >= totalSize)) throw new HttpError(416, 'invalid range');
-			isAppend = needPart = true;
+			isAppend = true;
 			if (end !== Infinity) {
 				length = end - start + 1;
 
@@ -453,15 +455,16 @@ export async function registerFsRoutes(router, allowExec, dataPath) {
 		// 带offset不加锁并发上传。
 		//const unlock = start != null ? () => {} : await fileLock(ctx, safePath);
 		try {
-			const fd = await fsp.open(safePath, fs.constants.O_CREAT | fs.constants.O_WRONLY | (isAppend ? 0 : fs.constants.O_TRUNC));
+			const fd = await fsp.open(safePath, fs.constants.O_CREAT | fs.constants.O_WRONLY);
 
 			try {
 				const stat = await fd.stat();
 
 				const ifUnmodifiedSince = ctx.req.headers['if-unmodified-since'];
 				const imsDate = new Date(ifUnmodifiedSince);
-				if (!isNaN(imsDate.getTime()) && stat.mtimeMs > imsDate.getTime()) throw new HttpError(412, '', { 'Last-Modified': imsDate.toUTCString() });
+				if (!isNaN(imsDate.getTime()) && stat.mtimeMs > imsDate.getTime()) throw new HttpError(412, '', { 'Last-Modified': stat.mtime.toUTCString() });
 
+				if (!isAppend) await fd.truncate(0);
 				if (totalSize != null && stat.size !== totalSize) {
 					if (stat.size > 0) throw new HttpError(416, '', { Range: `bytes=0-${stat.size-1}` });
 					await fd.truncate(totalSize).catch(() => {});

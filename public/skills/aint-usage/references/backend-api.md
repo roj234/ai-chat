@@ -7,6 +7,7 @@
 - **基础路径**：`/api/fs`（多用户模式 `/api/v2/:userId/fs`，多用户模式禁止命令执行）。
 - **请求格式**：除 `readRaw`、`thumb` 为 GET 外，其余为 JSON POST，参数与前端工具 Schema 一致。
 - **安全模型**：路径严格限制在 `--workspace` 目录内（禁止路径穿越）；遵守根目录 `.ignore` / `.gitignore`（被忽略路径返回 403）；命令执行仅在 `--workspace` 模式启用。
+- `writeRaw` 可检查 `If-Unmodified-Since`。
 - **支持的操作**：`read`、`readRaw`（支持分片下载）、`write`、`writeRaw`（支持分片上传）、`append`、`appendRaw`、`patch`、`edit`、`atomicEdit`、`mkdir`、`copy`、`delete`、`stat`、`list`、`thumb`、`event`、`grep`等。
 - **环境信息端点**（仅允许命令执行时注册）：
   `GET /api/fs/env` → `{ "programs": "os: Linux\nshell: bash\n...", "location": "/path/to/workspace/" }`。
@@ -30,7 +31,7 @@
 - 请求体为 `[操作名, 参数]` 数组，响应为一一对应的结果数组。
 - 部分失败仍返回 HTTP 200，失败项为 `{ "error": "..." }`。
 - 所有 `upsert` 支持 `@roj234/shared/objects` 的 diff/patch 格式（`$: "="` 表示全量替换）。
-- 同事务内：`message/upsert` 省略 `owner` 时取前一个 `conversation/upsert` 的 `id`；`log/insert` 省略 `id` 时取前一个 `message/upsert` 的 `id`。
+- 同一批次按顺序执行（不是原子事务），失败的 upsert 不会提供 ID，也不会复用上一次同类操作的 ID。`message/upsert` 省略 `owner` 时取前一个 `conversation/upsert` 的 `id`；`log/insert` 省略 `id` 时取前一个 `message/upsert` 的 `id`。
 
 | 分类 | 操作名 | 参数 | 返回值 / 说明 |
 |------|--------|------|---------------|

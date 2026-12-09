@@ -8,6 +8,16 @@ import {
 } from "../utils/compression.js";
 import {patch} from "@roj234/shared/objects";
 
+export const deserializeMessage = row => {
+	const msg = deserializeRow(row, decompressMessage);
+	const content = msg.content;
+	if (Array.isArray(content)) {
+		const index = content.findIndex(item => item.type === 'row');
+		if (index >= 0) content[index] = { ...content[index], type: "text", text: row.content };
+	}
+	return msg;
+};
+
 /**
  * @param {Record<string, function(body: any, ctx: Partial<AiChatBackend.RouteContext>): any>} batcher
  */
@@ -25,7 +35,7 @@ export function registerMessageRoutes(batcher) {
 
 	// 增加或修改对话
 	batcher["conversation/upsert"] = async ({ id, ...diff }, ctx) => {
-		const setConversationId = ctx.setVariable("conversationId");
+		ctx._conversationId = undefined;
 
 		let updateBigBlob = true;
 		if (diff.$ === '=') {
@@ -68,7 +78,7 @@ export function registerMessageRoutes(batcher) {
 
 			id = Number(info.lastInsertRowid);
 		}
-		setConversationId(id);
+		ctx._conversationId = id;
 		return id;
 	};
 
@@ -79,7 +89,7 @@ export function registerMessageRoutes(batcher) {
 		const deletedRows = db.prepare('DELETE FROM messages WHERE owner = ? RETURNING id').all(id);
 		if (vectorDB) {
 			deletedRows.forEach(({id}) => {
-				vectorDB.delete('m#'+id.toString(36));
+				vectorDB.delete('m#'+id.toString(36)).catch(console.error);
 			});
 		}
 		const info = db.prepare('DELETE FROM conversations WHERE id = ?').run(id);
@@ -92,29 +102,19 @@ export function registerMessageRoutes(batcher) {
 
 		const {db} = ctx;
 		const conv = db.prepare('SELECT * FROM conversations WHERE id = ?').get(id);
-		if (conv?.time === timestamp) ctx._skipMessages = true;
+		ctx._skipMessages = conv && conv.time === timestamp ? id : undefined;
 
 		return conv ? deserializeRow(conv, decompressConversation) : { error: 'not found' };
 	}
 
-	const deserializeMessage = row => {
-		const msg = deserializeRow(row, decompressMessage);
-		const content = msg.content;
-		if (Array.isArray(content)) {
-			const index = content.findIndex(item => item.type === 'row');
-			if (index >= 0) content[index] = { type: "text", text: row.content };
-		}
-		return msg;
-	};
-
 	// 列出对话消息
 	batcher["messages"] = (id, ctx) => {
-		if (ctx._skipMessages) {
+		if (!Number.isFinite(id)) return { error: 'illegal id' };
+
+		if (ctx._skipMessages === id) {
 			delete ctx._skipMessages;
 			return { error: { status: 304 } };
 		}
-
-		if (!Number.isFinite(id)) return { error: 'illegal id' };
 
 		/** @type {AiChat.Message[]} */
 		const messages = ctx.db.prepare('SELECT id, content, time, data FROM messages WHERE owner = ? ORDER BY id').all(id);
@@ -123,10 +123,12 @@ export function registerMessageRoutes(batcher) {
 
 	// 创建或更新消息
 	batcher["message/upsert"] = async ({id, owner, ...diff }, ctx) => {
-		owner = owner ?? await ctx.getVariable("conversationId");
+		ctx._messageId = undefined;
+
+		owner ??= ctx._conversationId;
 		if (!Number.isFinite(owner)) return { error: 'missing owner' };
 
-		let oldThink, oldContent;
+		let oldContent;
 		if (diff.$ === '=') {
 			diff = diff.v;
 		} else {
@@ -135,7 +137,6 @@ export function registerMessageRoutes(batcher) {
 				if (!row) return { error: 'no such id' };
 
 				const msg = deserializeMessage(row);
-				oldThink = msg.think?.content;
 				oldContent = row.content;
 				diff = patch(msg, diff);
 			}
@@ -152,13 +153,13 @@ export function registerMessageRoutes(batcher) {
 		if (typeof content !== "string") {
 			data.content = content;
 			if (Array.isArray(content)) {
-				const stringIdx = content.findIndex(item => typeof item.text === "string");
+				const stringIdx = content.findIndex(item => item.type === 'text');
 				if (stringIdx < 0) {
 					content = '';
 				} else {
 					data.content = [...content];
-					const text = content[stringIdx].text;
-					content[stringIdx] = { type: 'row' };
+					const {text, ...part} = content[stringIdx];
+					data.content[stringIdx] = {...part, type: 'row'};
 					content = text;
 				}
 			} else {
@@ -168,7 +169,6 @@ export function registerMessageRoutes(batcher) {
 
 		const {db, vectorDB} = ctx;
 
-		const setMessageId = ctx.setVariable("messageId");
 		const serializedData = await compressMessage(data);
 
 		if (Number.isFinite(id)) {
@@ -179,7 +179,6 @@ export function registerMessageRoutes(batcher) {
 
 			const conversation = db.prepare(`SELECT id from conversations WHERE id = ?`).get(owner);
 			if (conversation == null) return { error: 'no such owner' };
-			//if (time == null) time = Date.now();
 
 			const info = db.prepare('INSERT INTO messages (owner, data, content, time) VALUES (?, ?, ?, ?)').run(owner, serializedData, content, time);
 			id = info.lastInsertRowid;
@@ -189,12 +188,12 @@ export function registerMessageRoutes(batcher) {
 			const isSearchable = data.role === "user" || data.role === "assistant";
 			if (isSearchable && content) {
 				if (content !== oldContent)
-					vectorDB.set('m#'+id.toString(36), content);
+					vectorDB.set('m#'+id.toString(36), content).catch(console.error);
 			}
-			else vectorDB.delete('m#'+id.toString(36));
+			else vectorDB.delete('m#'+id.toString(36)).catch(console.error);
 		}
 
-		setMessageId(id);
+		ctx._messageId = id;
 		return id;
 	};
 
@@ -207,7 +206,7 @@ export function registerMessageRoutes(batcher) {
 		if (!result) return false;
 
 		if (vectorDB) {
-			vectorDB.delete('m#'+id.toString(36));
+			vectorDB.delete('m#'+id.toString(36)).catch(console.error);
 		}
 		return result.owner;
 	};

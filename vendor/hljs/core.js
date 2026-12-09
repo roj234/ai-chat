@@ -204,6 +204,7 @@ class TokenRenderer {
     this.stack = [];
     this.className = '';
     this.rows = [[]];
+    this.stableLines = 0;
 
     parseTree.walk(this);
   }
@@ -241,6 +242,8 @@ class TokenRenderer {
         // 遇到换行：结束当前行、开启新行。
         // 新行里 append 的 token 会带上 className —— 即「换行补 scope」
         this.rows.push([]);
+        // 扁平化后无法区分跨行 scope 和相邻的同类 token。
+        if (!this.stack.length) this.stableLines = this.rows.length - 1;
       }
       this.append(parts[i], className);
     }
@@ -2169,11 +2172,13 @@ const HLJS = function(hljs) {
       }
 
       if (!_myOptions.continuation) emitter.finalize();
-      result = _myOptions._returnTokens ? new TokenRenderer(emitter, options).value() : emitter.toHTML();
+      const tokens = _myOptions._returnTokens && new TokenRenderer(emitter, options);
+      result = tokens ? tokens.value() : emitter.toHTML();
 
       return {
         language: languageName,
         value: result,
+        _stableLines: tokens ? tokens.stableLines : undefined,
         relevance,
         illegal: false,
         _emitter: emitter,

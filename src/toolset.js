@@ -792,8 +792,6 @@ export const runTools = async (response,  conv, forceRerun, allowUnsafe, customR
 		for (let i = 0; i < tool_calls.length; i++) {
 			if (signal?.aborted) return -1;
 
-			const p = callTool(i);
-
 			const currName = tool_calls[i].function.name;
 			const parallel = toolScriptRegistry[currName]?.parallel;
 			if (!parallel || (parallel === 'same' && prevName && prevName !== currName)) {
@@ -801,11 +799,12 @@ export const runTools = async (response,  conv, forceRerun, allowUnsafe, customR
 					await Promise.all(waitList);
 					waitList.length = 0;
 					prevName = null;
+					if (signal?.aborted) return -1;
 				}
-				await p;
+				await callTool(i);
 			} else {
 				prevName = currName;
-				waitList.push(p);
+				waitList.push(callTool(i));
 			}
 		}
 

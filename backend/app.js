@@ -96,8 +96,6 @@ export class App {
 				return;
 			}
 
-			const variables = new Map();
-			const newVariables = [];
 			let queryObj;
 
 			/** @type {AiChatBackend.RouteContext} */
@@ -109,20 +107,6 @@ export class App {
 				params,
 				get query(){return queryObj ??= Object.fromEntries(url.searchParams.entries())},
 				searchParams: url.searchParams,
-				getVariable: (name) => variables.get(name) || null,
-				setVariable(name) {
-					let _resolve, _reject;
-					const get = new Promise((resolve, reject) => {
-						_resolve = resolve;
-						_reject = reject;
-					});
-					get.catch(() => {});
-
-					variables.set(name, get);
-					newVariables.push(_reject);
-					return _resolve;
-				},
-				variables: newVariables,
 				send(status, data) {
 					if (res.headersSent) return;
 

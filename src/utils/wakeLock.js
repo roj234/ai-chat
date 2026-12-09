@@ -1,7 +1,7 @@
 import {auxMainlyTouch} from "../states.js";
 
 /**
- * @type {AudioContext|Promise<void>|WakeLockSentinel}
+ * @type {AudioContext|Promise<WakeLockSentinel>|WakeLockSentinel}
  */
 let wakelock;
 /**
@@ -13,12 +13,15 @@ export const setWakeLock = (active) => {
 		if (!active === !wakelock) return;
 
 		if (active) {
-			wakelock = navigator.wakeLock.request().then(lock => {
-				if (wakelock) wakelock = lock;
+			const request = wakelock = navigator.wakeLock.request();
+			request.then(lock => {
+				if (wakelock === request) wakelock = lock;
 				else lock.release();
+			}, () => {
+				if (wakelock === request) wakelock = null;
 			});
 		} else {
-			wakelock?.release();
+			if (!(wakelock instanceof Promise)) wakelock.release();
 			wakelock = null;
 		}
 	} else {

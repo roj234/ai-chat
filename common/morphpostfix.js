@@ -1,6 +1,4 @@
 
-const copiedAttributes = ['className', 'style'];
-
 /**
  * 结构一致就原地更新 oldNode，返回 false 表示分叉，调用方需要替换掉它
  * @param {Node} oldNode
@@ -17,10 +15,8 @@ const patchNode = (oldNode, newNode) => {
 
 	if (oldNode.tagName !== newNode.tagName) return false;
 
-	for (const attr of copiedAttributes) {
-		if (newNode[attr] !== oldNode[attr])
-			newNode[attr] = oldNode[attr];
-	}
+	if (oldNode.className !== newNode.className)
+		oldNode.className = newNode.className;
 
 	patchChildren(oldNode, newNode);
 	return true;

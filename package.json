@@ -1,7 +1,7 @@
 {
 	"name": "ai-chat",
 	"private": true,
-	"version": "5.1.0",
+	"version": "5.2.0",
 	"type": "module",
 	"scripts": {
 		"dev": "ie dev",
@@ -16,7 +16,7 @@
 	"devDependencies": {
 		"unconscious": "^2.0.0",
 		"@roj234/shared": "^1.3.0",
-		"@roj234/mdstream": "^1.0.0",
+		"@roj234/mdstream": "^2.0.0",
 		"@roj234/logdb": "^1.0.0",
 		"@roj234/lru-cache": "^1.0.0",
 		"@roj234/web-audio-engine": "^1.0.0",

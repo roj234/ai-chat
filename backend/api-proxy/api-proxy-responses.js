@@ -119,13 +119,13 @@ function convertMessage(m) {
 const KNOWN_KEYS = ['messages', 'max_completion_tokens', 'max_tokens', 'logprobs', 'reasoning_effort', 'tool_choice', 'response_format'];
 
 /**
- * @param {OpenAI.ChatCompletionRequest} body validated inbound body.
- * @param {OpenAI.Message[]} messages messages after blob-reference expansion.
+ * @param {OpenAI.ChatCompletionRequest} body
  * @returns {Object}
  */
-export function convertResponsesRequest(body, messages) {
+export function convertResponsesRequest(body) {
 	if ('n' in body && body.n !== 1) throw bad('n > 1 is not supported');
 
+	const messages = body.messages;
 	let pos = 0;
 	let instructions;
 	if (messages[0].role === 'system') {
@@ -205,17 +205,19 @@ function convertUsage(usage) {
 /**
  * Stream adapter for `POST /chat/completions` -> OpenAI Responses.
  *
- * @param {Object} body
+ * @param {OpenAI.ChatCompletionRequest | Object} inBody
  * @param {AiChatBackend.SSEProxyTarget} target
  * @param {?string} logPath
  * @param {AiChatBackend.RouteContext} ctx
+ * @param {AiChatBackend.ModerationHandler} [moderationHandlers]
+ * @param {boolean} [isRetry] 内部使用：previous_response_id 失效后的重试标记
  * @returns {Promise<void>}
  */
-export async function responsesProxyHandler(body1, target, logPath, ctx, moderationHandlers) {
+export async function responsesProxyHandler(inBody, target, logPath, ctx, moderationHandlers, isRetry) {
 	/** @type {string[]} */
 	let newCached;
 
-	const body = convertResponsesRequest(body1);
+	const body = isRetry ? inBody : convertResponsesRequest(inBody);
 
 	if (target.store != null) body.store = target.store;
 	if (body.stream !== true) throw bad("Non-streaming responses API is not supported yet");
@@ -235,9 +237,11 @@ export async function responsesProxyHandler(body1, target, logPath, ctx, moderat
 	addObject(cacheMajorKey);
 
 	const messages = body.input;
-	let best, bestHash;
+	let best, bestHash, initBody;
 
 	if (body.store !== false) {
+		initBody = {...body};
+
 		const checkpoints = sessions.get(sessionKey) ?? new LRUCache(SSE_REF_CACHE_SIZE);
 		sessions.set(sessionKey, checkpoints);
 
@@ -298,6 +302,8 @@ export async function responsesProxyHandler(body1, target, logPath, ctx, moderat
 			body: createJsonStream(body)
 		}, (event, eventName) => {
 			if (eventName === '\0') throw bad('Upstream returned non-stream JSON', 502);
+
+			eventName ??= event.type;
 
 			let extra;
 			if (eventName.endsWith('.delta') || eventName === 'response.output_item.done') {
@@ -430,13 +436,13 @@ export async function responsesProxyHandler(body1, target, logPath, ctx, moderat
 	} catch (err) {
 		let {status = 500, [ORIGINAL_ERROR]: message} = err;
 
-		if (status === 400 || status === 404) {
+		if (!isRetry && (status === 400 || status === 404)) {
 			// TODO 我没有官方订阅可以测试这个 LoL
 			if (['previous_response_not_found', 'response_not_found'].includes(message?.error?.code)) {
 				const checkpoints = sessions.get(sessionKey);
 				checkpoints?.delete(bestHash);
 				pm.end(true);
-				return responsesProxyHandler(body, target, logPath, ctx);
+				return responsesProxyHandler(initBody, target, logPath, ctx, moderationHandlers, true);
 			}
 		}
 

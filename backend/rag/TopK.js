@@ -93,16 +93,7 @@ export class TopK {
 		const arr = this.elements;
 		const s = this._size;
 		if (index < s) {
-			let moveCount = s - index;
-			// 如果已满，移动时会把最后一个元素挤出数组（但仍保留在内存中，但不再被 size 引用）
-			if (s === arr.length) {
-				moveCount--;
-			}
-			for (let i = s - 1; i >= index; i--) {
-				if (i + 1 < arr.length) {
-					arr[i + 1] = arr[i];
-				}
-			}
+			arr.copyWithin(index + 1, index, s);
 		}
 		arr[index] = element;
 		if (this._size < arr.length) {

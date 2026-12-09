@@ -45,9 +45,7 @@ const pickChunkSize = size => {
 export async function xhrUpload(file, url, headers = {}, signal, onProgress) {
 	const total = file.size;
 
-	let allFin = 0;
 	let chunkFin = 0;
-
 	let chunkSize = pickChunkSize(total);
 	let offset = 0;
 	let attempt = 0;
@@ -77,7 +75,7 @@ export async function xhrUpload(file, url, headers = {}, signal, onProgress) {
 				xhr.upload.onprogress = e => {
 					if (!e.lengthComputable) return;
 					chunkFin = e.loaded;
-					onProgress((allFin + chunkFin) / file.size);
+					onProgress((offset + chunkFin) / file.size);
 				};
 				xhr.onload = () => {
 					st = xhr.status;
@@ -100,9 +98,8 @@ export async function xhrUpload(file, url, headers = {}, signal, onProgress) {
 		}
 
 		if (st >= 200 && st < 300) {
-			allFin += chunkFin;
+			offset += chunkFin;
 			chunkFin = 0;
-			offset = end;
 			attempt = 0;
 			continue;
 		}

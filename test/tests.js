@@ -1,5 +1,6 @@
 import {testRunner} from "./index.js";
 import "./safe-worker.test.js";
+import "./markdown.test.js";
 import {lorebookMatcherTests} from "./lorebook-matcher.test.js";
 import {branchFuzzTests} from "./branch-fuzz.js";
 

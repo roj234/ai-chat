@@ -36,18 +36,6 @@ const EQ = 61;
 const QUOTE1 = 39;
 const QUOTE2 = 34;
 
-const getInnerHTML = node => {
-	if (node._value) return node._value;
-	if (node.nodeType === Node.TEXT_NODE) return node.textContent;
-	// TODO 嵌套回退时可以考虑用 _value = node.title, __value = `![${node.title}](${encodeURI(node.src)})`
-	if (node.nodeName === 'IMG' || node.classList.contains('safe-image')) return node.title;
-	let html = '';
-	for (const child of node.childNodes) {
-		html += child.__value ?? getInnerHTML(child);
-	}
-	return html;
-};
-
 const allowedAttributes = createMatcher([
 	'class','style','title','lang','dir','align','width','height',
 	'start','checked','open','colspan','rowspan','scope','reversed','value',
@@ -103,8 +91,12 @@ export function createMarkdownRenderer(root, options = {}) {
 	 * @type {HTMLElement[]}
 	 */
 	const nodes = [root];
+	let alt;
 	return {
-		add_token(type, parser, __element_id) {
+		beginToken(type, marker) {
+			// The image label is plain text. Give each nested candidate its own
+			// buffer so an undo never creates or loads a detached DOM subtree.
+			if (alt) { alt.push(''); return; }
 			let parent = nodes.at(-1);
 
 			/** @type {HTMLElement} */
@@ -129,6 +121,7 @@ export function createMarkdownRenderer(root, options = {}) {
 				case fastmd.RAW_URL:
 				case fastmd.LINK:          slot = <a target="_blank" rel="noopener noreferrer" />;break
 				case fastmd.IMAGE:
+					alt = [''];
 					// 并没有写错，因为 noImage 下我不会设置 src 属性
 					slot = options.noImage || options.trusted ? <img referrerPolicy="no-referrer" /> : <div className="safe-image loading">
 						<div className="spinner"></div>
@@ -156,24 +149,12 @@ export function createMarkdownRenderer(root, options = {}) {
 						</pre>)
 					);
 					break
-				case fastmd.TABLE:
-					slot = <table/>;
-					break
+				case fastmd.TABLE: slot = <table/>; break;
 				case fastmd.TABLE_ROW:
 					switch (parent.children.length) {
-						case 0:
-							parent = parent.appendChild(<thead/>)
-							break;
-						case 1:
-							if (parser.table_align) {
-								parent.querySelectorAll("th").forEach((el, index) => {
-									el.align = parser.table_align[index];
-								})
-							}
-							parent = parent.appendChild(<tbody/>)
-							break;
-						default:
-							parent = parent.children[1];
+						case 0: parent = parent.appendChild(<thead/>); break;
+						case 1: parent = parent.appendChild(<tbody/>); break;
+						default: parent = parent.children[1];
 					}
 					slot = <tr />
 					break
@@ -182,61 +163,62 @@ export function createMarkdownRenderer(root, options = {}) {
 					break;
 
 				case fastmd.EQUATION_BLOCK:
-				case fastmd.EQUATION_INLINE: slot = <math />; break;
+				case fastmd.EQUATION_INLINE:
+					slot = <math />;
+					slot._marker = marker;
+				break;
 				case fastmd.HTML_ELEMENT:
-					slot = customElementRenderer[__element_id]?.() ?? document.createElement(__element_id);
+					slot = customElementRenderer[marker]?.() ?? document.createElement(marker);
 				break;
 				case fastmd.QUOTE: slot = <q />;
 			}
 
 			nodes.push(parent.appendChild(slot));
 		},
-		end_token(token_id, parser, undo) {
+		discardToken(type) {
+			if (alt) {
+				if (alt.length > 1) { alt.pop(); return; }
+				alt = undefined;
+			}
+			const node = nodes.pop();
+			const parent = node.parentElement;
+			node.remove();
+			// The section wrapper is created by this renderer, not the parser.
+			if (type === fastmd.TABLE_ROW && !parent.childElementCount) parent.remove();
+		},
+		commitToken(token_id) {
+			if (alt) {
+				if (alt.length > 1) {
+					const text = alt.pop();
+					alt[alt.length - 1] += text;
+					return;
+				}
+				alt = undefined;
+			}
 			const node = nodes.pop();
 
-			if (undo) {
-				node.remove();
-				return getInnerHTML(node);
-			}
-
-			if (token_id === fastmd.CODE_FENCE) {
+			if (token_id === fastmd.CODE_FENCE && !options.noHighlight) {
 				const language = node.lang;
-
-				const code = node._value;
+				const code = node._value ?? '';
 				delete node._value;
-
-				if (!options.noHighlight) {
-					const render = customCodeRenderer[language] || highlight;
-					render(code, language, node, true, options);
-				} else if (!options.stream) {
-					node.textContent = code;
-				}
+				const render = customCodeRenderer[language] || highlight;
+				render(code, language, node, true, options);
 			}
 
 			node.onClose?.(options);
-			return node.nodeName;
 		},
-		add_text(text, parser) {
+		append(text, token) {
+			if (alt) { alt[alt.length - 1] += text; return; }
 			const node = nodes.at(-1);
-			const token = parser.tokens.at(-1);
-
-			const markdownOriginalText = (dollar, displayMode) => {
-				let text = node._value;
-				if (dollar) return displayMode ? `$$\n${text}\n$$` : `$${text}$`;
-				else return displayMode ? `\\[\n${text}\n\\]` : `\\(${text}\\)`;
-			};
-
 			switch (token) {
-				case fastmd.IMAGE:
-					this.set_attr("title", text);
-					return;
 				case fastmd.EQUATION_BLOCK:
 				case fastmd.EQUATION_INLINE: {
 					node._value = (node._value || "") + text;
 
-					const dollar = parser.eq_dollar;
+					const marker = node._marker;
 					const displayMode = token === fastmd.EQUATION_BLOCK;
-					node.__value = markdownOriginalText(dollar, displayMode);
+					const closing = marker === '\\(' ? '\\)' : marker === '\\[' ? '\\]' : marker;
+					const text_ = node.textContent = marker + node._value + closing;
 
 					if (!node.dataset.processed) {
 						node.dataset.processed = 1;
@@ -249,9 +231,7 @@ export function createMarkdownRenderer(root, options = {}) {
 							);
 							node.innerHTML = katex.renderToString(cleanFormula, {throwOnError: false, displayMode});
 						}).catch(e => {
-							let text = markdownOriginalText(dollar, displayMode);
-
-							const errorNode = <span className="katex-error" title={"公式渲染失败:\n"+e.message.slice(19)}>{text}</span>;
+							const errorNode = <span className="katex-error" title={"公式渲染失败:\n"+e.message.slice(19)}>{text_}</span>;
 							if (displayMode) node.replaceChildren(<br/>, errorNode);
 							else node.replaceChildren(errorNode);
 						}).finally(() => {
@@ -262,8 +242,9 @@ export function createMarkdownRenderer(root, options = {}) {
 					return;
 				}
 				case fastmd.CODE_FENCE: {
+					if (options.noHighlight) break;
 					const code = node._value = (node._value || "") + text;
-					if (!options.stream || options.noHighlight) return;
+					if (!options.stream) return;
 
 					let language = node.lang;
 					const ccr = customCodeRenderer[language];
@@ -284,8 +265,12 @@ export function createMarkdownRenderer(root, options = {}) {
 			if (lastChild?.nodeType !== Node.TEXT_NODE) node.appendChild(new Text(text));
 			else lastChild.appendData(text);
 		},
-		set_attr(name, value) {
-			if (/^on/i.test(name)) return;
+		attr(name, value) {
+			if (/^on|empty-line/i.test(name) || alt?.length > 1) return;
+			if (alt && name === fastmd.SRC) {
+				this.attr('alt', alt[0]);
+				if (!nodes.at(-1).hasAttribute('title')) this.attr('title', alt[0]);
+			}
 
 			const node = nodes.at(-1);
 

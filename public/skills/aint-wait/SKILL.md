@@ -1,6 +1,6 @@
 ---
 name: 'wait-guide'
-description: "Handle asynchronous tasks using the 'Wait' tool instead of polling."
+description: "Handle asynchronous event (e.g. dev server started) immediately and no pooling."
 ---
 
 # 等待
@@ -9,11 +9,10 @@ description: "Handle asynchronous tasks using the 'Wait' tool instead of polling
 
 ## 规则
 
-- `Shell`/`RunProgram` 会在运行约 20 秒后自动转后台。
-- 后台进程退出时，会注入一条进程退出通知（`<process pid exitCode logPath>`），你会被自动唤醒。**这就是通知机制，不需要轮询。**
-- 等待长任务时，不要用 sleep，而是**同时**调用 `Shell` 和 `Wait`。
-- `Wait` 收到任何消息会提前返回。
-- 第一次 `Wait` 超时到达后，如果预计需要等 10 分钟以上：直接停，**不要调用任何工具**；否则，继续调用 `Wait`。
+- `Shell`/`Spawn` 会在运行几十秒后自动转后台。
+- 后台进程退出时，会发送一条进程退出通知，你会被自动唤醒。**这就是通知机制，不需要轮询。**
+- 等待事件时，不要用 sleep，而是**同时**运行命令和 `Wait`，命令只需要执行一次，它会在结束之后通知。
+- `Wait` 超时两次后，如果你认为任务所需的时间远超 10 分钟，那么直接停，回复：“我等等它”，**不要调用任何工具**。
 
 ## 不要
 
@@ -53,7 +52,7 @@ while (!(Test-Path dist\index.js)) { Start-Sleep -Milliseconds 200 }
 ## 等 GUI 窗口（仅 Windows）
 
 这个方案适用于较为复杂的轮询场景，无法用一行 bash 表达：写成脚本，让代码替你轮询。  
-编写这种脚本，请使用 `ptc` 技能。
+编写这种脚本，请使用 `ptc` 隐藏技能。
 
 ```
 RunJS({path: "~/skills/aint-wait/watch-window.js", argv: ["--title", "记事本"], timeout: 60})

@@ -68,6 +68,7 @@ export function createZipRouter(zip) {
 
 		if (compression && accept) {
 			// ZIP 中是 deflate 压缩，且客户端接受 deflate → 直接发送原始压缩块
+			// 注意：直接传递不含 zlib 头的 deflate 虽然不规范，但大部分浏览器都兼容。
 			headers['Content-Encoding'] = compression;
 			headers['Content-Length'] = entry.compressedSize;
 		} else {

@@ -199,8 +199,7 @@ export class MCPServer {
 				});
 				ctx.res.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result }));
 			} catch (err) {
-				const response = { jsonrpc: '2.0', error: { code: -32603, message: err.message || 'Internal error' } };
-				ctx.send(err.status || 500, response);
+				this.#sendError(err, ctx);
 			}
 		});
 
@@ -217,6 +216,11 @@ export class MCPServer {
 
 		router.pop();
 		return this;
+	}
+
+	#sendError(err, ctx) {
+		const response = {jsonrpc: '2.0', error: {code: -32603, message: err.message || 'Internal error'}};
+		ctx.send(err.status || 500, response);
 	}
 
 	/**

@@ -36,7 +36,7 @@ export function registerLogRoutes(router, batcher) {
 
 	batcher['log'] = async (id, ctx) => {
 		if (id < 0) id = null;
-		id ??= await ctx.getVariable("messageId");
+		id ??= ctx._messageId;
 		if (!Number.isFinite(id)) return { error: "illegal id" };
 		const tsdb = await ctx.logDB;
 		const row = await tsdb.getByOwnerId(id);
@@ -45,7 +45,7 @@ export function registerLogRoutes(router, batcher) {
 
 	batcher['log/insert'] = async ({id, time = Date.now(), ...body}, ctx) => {
 		if (id < 0) id = null;
-		id ??= await ctx.getVariable("messageId");
+		id ??= ctx._messageId;
 		if (time == null) return { error: 'id required' };
 
 		const result = await LOG_HOOK(body);

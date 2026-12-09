@@ -7,7 +7,7 @@ import {EVENT_BUS, isUserMessage, LOCKED, messages, selectedConversation, VID_FA
 import {debugSymbol} from "@roj234/shared";
 import {resolvePreset} from "/src/presets.js";
 import {getImmediateMessages, getMessages} from "/src/database.js";
-import {agentLoop} from "/src/api-request.js";
+import {agentLoop, submitUserChatMessage} from "/src/api-request.js";
 
 const LOOP_START = debugSymbol("RequestTime");
 const WARMUP_DEADLINE = debugSymbol("WarmupDeadline");
@@ -55,7 +55,8 @@ const WarmupPill = ({conv}) => {
 					msgs.push(obj);
 				}
 
-				await agentLoop(conv, msgs, { max_completion_tokens: 1, sound: false, disableTools: (await resolvePreset(conv)).toolChoiceSupport > 0 }, { noTool: true, capture: true, usage: 'keepalive' });
+				const [loopEndReason] = await agentLoop(conv, msgs, { max_completion_tokens: 1, sound: false, disableTools: (await resolvePreset(conv)).toolChoiceSupport > 0 }, { noTool: true, capture: true, usage: 'keepalive' });
+				if (loopEndReason === 'inject') submitUserChatMessage(true);
 
 				if (obj) {
 					const i = msgs.lastIndexOf(obj);

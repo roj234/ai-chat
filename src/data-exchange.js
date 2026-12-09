@@ -81,7 +81,7 @@ const loadBackupZip = async file => {
 	if (kvList) {
 		const promises = [];
 		for (const item of JSON.parse(kvList)) {
-			promises.push(decodeObjects(item, null).then(() => kvListSet(item, item.type)));
+			promises.push(decodeObjects(item, zipFile).then(() => kvListSet(item, item.type)));
 		}
 		await Promise.all(promises);
 		showToast('导入了KV列表，可能需要刷新网页');
@@ -319,7 +319,8 @@ const cleanMessages = messages => messages.map(({id, ...rest}) => id < 0 ? null 
 const serializeToJSONLine = async (conv, zw) => {
 	const { id: _a, ready: _b, ...stripped } = conv;
 	stripped.id = APP_NAME;
-	const messages = cleanMessages(await getMessages(conv));
+	const current = await getMessages(conv);
+	const messages = cleanMessages(current.raw ?? current);
 
 	let jsonData = await serializeJSON(stripped, 0, zw);
 	for (const message of messages) {

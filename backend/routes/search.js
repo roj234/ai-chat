@@ -1,5 +1,6 @@
-import {decompressMessage, deserializeRow} from "../utils/compression.js";
+import {deserializeMessage} from "./messages.js";
 import {exclusiveLock} from "../utils/lock.js";
+import {createAsyncQueue} from "../../common/pure-utils.js";
 
 /**
  * @param {AiChatBackend.Router} router
@@ -13,48 +14,39 @@ export function registerSearchRoutes(router) {
 		let limit = parseInt(ctx.query.limit) || 50;
 		if (limit > 100) limit = 100;
 
-		const {vectorDB, db} = ctx;
+		const db = ctx.db;
+		const vectorDB = mode !== 'keyword' && keyword.length > 2 ? ctx.vectorDB : null;
+		if (vectorDB) await vectorDB.ready;
 
 		if (vectorDB && vectorDB.size === 0) {
 			console.log("正在初始化语义索引...");
 			const batchSize = 500;
 			let lastId = 0;
 
-			const asyncPromises = new Set;
-			const addTask = async (cb) => {
-				if (asyncPromises.size >= 8) {
-					await Promise.any([...asyncPromises]);
-				}
-
-				const promise = cb();
-				asyncPromises.add(promise);
-				promise.finally(() => asyncPromises.delete(promise));
-			}
+			const [addTask, finish] = createAsyncQueue(8);
 
 			while (true) {
 				// 使用 ID 游标分页比 OFFSET 更快
-				const rows = db.prepare(
-					'SELECT id, content, data FROM messages WHERE id > ? ORDER BY id LIMIT ?'
-				).all(lastId, batchSize);
+				const rows = db.prepare('SELECT id, content FROM messages WHERE id > ? ORDER BY id LIMIT ?').all(lastId, batchSize);
 
 				if (rows.length === 0) break;
 
 				for (const row of rows) {
-					const body = deserializeRow(row, decompressMessage);
 					const idStr = row.id.toString(36);
 
 					// 索引内容
-					if (row.content) await addTask(() => vectorDB.set('m#'+idStr, row.content));
+					if (row.content) await addTask(() => vectorDB.set('m#'+idStr, row.content).catch(e => console.error("语义索引失败", e)));
 
 					lastId = row.id;
 				}
 				console.log(`已索引至 ID: ${lastId}`);
 			}
+			await finish();
 			console.log("语义索引初始化完成。");
 		}
 
 		let vectorKeys = new Map;
-		if (mode !== 'keyword' && vectorDB && keyword.length > 2) {
+		if (vectorDB) {
 			console.time("语义搜索");
 			// ids 结构为 [{id: "m#abc", score: 0.9}, ...]
 			const matches = await vectorDB.query(keyword, limit, 0.5);
@@ -98,7 +90,7 @@ export function registerSearchRoutes(router) {
             FROM FilteredConvs fc
             JOIN conversations c ON c.id = fc.conv_id
             JOIN RankedMatches rm ON rm.conv_id = fc.conv_id
-            WHERE rm.rn <= ?  -- 每个对话只取前 5 条命中的消息
+            WHERE rm.rn <= ?  -- 每个对话只取前 N 条命中的消息
             ORDER BY c.id DESC, rm.id
         `;
 
@@ -128,7 +120,7 @@ export function registerSearchRoutes(router) {
 			delete row.conv_title;
 			delete row.conv_time;
 
-			const msg = deserializeRow(row, decompressMessage);
+			const msg = deserializeMessage(row);
 			const score = vectorKeys.get(msg.id);
 			if (score != null) msg.cossim = score;
 

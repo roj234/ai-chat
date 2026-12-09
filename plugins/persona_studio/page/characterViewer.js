@@ -165,7 +165,7 @@ async function showDetail(c) {
 			const root = node.attachShadow({ mode: 'open' });
 			const body = <body/>;
 			root.append(<html>{body}</html>);
-			renderMarkdownToElement(body, text.replaceAll(":root", ":host"), { external: true, trusted: true, parseQuotes: false, noHighlight: true, allowedTags });
+			renderMarkdownToElement(body, text.replaceAll(":root", ":host"), { external: true, trusted: true, quotedText: false, noHighlight: true, allowedTags });
 			return node;
 		}
 	})
