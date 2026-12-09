@@ -71,7 +71,7 @@ import {SP_CONNECT, SP_GENERATE, SP_PREFILL, SP_RETRY, SP_WAIT} from "./componen
 import {isLlamaCppBackend, PRESET_KVS_ID, resolvePreset} from "./presets.js";
 import {expandFolds} from "./utils/BranchManager.js";
 import {lockConversation, unlockConversation} from "./conversation-lock.js";
-import {abortable, randomUUID, sleep} from "/common/pure-utils.js";
+import {abortable, randomUUID, sleep, throwDOMException} from "/common/pure-utils.js";
 import {resolvePlaceholder} from "./utils/placeholder.js";
 
 /**
@@ -79,19 +79,21 @@ import {resolvePlaceholder} from "./utils/placeholder.js";
  * @param {AiChat.Conversation} [conv]
  * @return {Promise<void>}
  */
-export const submitUserChatMessage = async (loop, conv) => {
+export const submitUserChatMessage = async (loop, conv, passive) => {
 	conv ??= unconscious(selectedConversation);
 	if (false === EVENT_BUS.post(["beforeLoop"], conv)) return;
-	await EVENT_BUS.post(["loop"], conv);
 
 	let versionId = await getMessages(conv);
 
 	if (null == conv.id)
 		await updateConversation(conv, versionId, true);
 
+	if (passive && runningConversations.has(conv.id)) return false;
+
+	EVENT_BUS.post(["loop"], conv);
+
 	let messages_ = $stampLock(messages, versionId);
 	lockConversation(conv.id);
-
 	try {
 		let result;
 		do {
@@ -100,12 +102,8 @@ export const submitUserChatMessage = async (loop, conv) => {
 			if (versionId !== getImmediateMessages(conv)) {
 				messages_ = $stampLock(messages, await getMessages(conv));
 			}
-		} while (result === 'tool_calls' && loop);
+		} while ((result === 'tool_calls' || result === 'inject') && loop);
 		//return result;
-	} catch (e) {
-		// 忽略 agentLoop already running 异常
-		if (runningConversations.has(conv.id)) return;
-		throw e;
 	} finally {
 		EVENT_BUS.post(["loopExit"], conv);
 		unlockConversation(conv.id);
@@ -164,7 +162,6 @@ const cleanModelName = name => {
 	return pos1 < 0 ? name : name.substring(0, pos1);
 }
 
-
 /**
  *
  * @param {AiChat.Conversation} conversation
@@ -180,19 +177,18 @@ const cleanModelName = name => {
  * @returns {Promise<false|string>}
  */
 export async function agentLoop(conversation, messages, cfg, extraAction) {
-	if (conversation.noAI) throw new DOMException("文件传输助手功能已经弃用。这条提示很快也将删除");
-	if (runningConversations.has(conversation.id)) throw new DOMException("agentLoop is running for "+conversation.id);
+	if (conversation.noAI) throwDOMException("文件传输助手功能已经弃用。这条提示很快也将删除");
 
+	if (runningConversations.has(conversation.id)) throwDOMException("agentLoop is running for "+conversation.id);
+
+	//let finishCallback;
 	const abort = $state(new AbortController());
 	runningConversations.set(conversation.id, {
 		conversation,
 		abort,
-		messages
+		messages,
+		//done: new Promise(r => finishCallback = r)
 	});
-
-	const convCombined = await resolvePreset(conversation);
-	if (cfg) cfg = { ...convCombined, ...cfg };
-	else cfg = convCombined;
 
 	const markdownRendererOptions = { conversation };
 	let markdownRenderer = createMarkdownStream();
@@ -203,7 +199,6 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 
 	const roleId = conversation.roleId;
 	const schemaPreprocess = roleId ? s => "```"+roleId+"\n"+s : AS_IS;
-
 
 	const renderNow = (isThinking, obj, container) => {
 		const dist = distanceToBottom();
@@ -299,16 +294,20 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 		oldValue = newValue;
 	});
 
-	EVENT_BUS.post(['loopReq'], conversation);
-
-	if (!IS_ANDROID_BUILD) document.title = `工作中(${runningConversations.size}) - ${PAGE_TITLE}`;
-
-	if (cfg.wakelock) setWakeLock(true);
-	$update(updateConversationListUI);
-
 	// 在流开始之前检查 LOCKED 状态
 	const writeProtect = conversation[LOCKED];
 	try {
+		const convCombined = await resolvePreset(conversation);
+		if (cfg) cfg = { ...convCombined, ...cfg };
+		else cfg = convCombined;
+
+		await EVENT_BUS.post(['loopReq'], conversation);
+
+		if (!IS_ANDROID_BUILD) document.title = `工作中(${runningConversations.size}) - ${PAGE_TITLE}`;
+
+		if (cfg.wakelock) setWakeLock(true);
+		$update(updateConversationListUI);
+
 		// retry via context.retry
 		const result = await new Promise((resolve, reject) => {
 			let retryCount = 0;
@@ -373,10 +372,10 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 			delete conversation.roleId;
 		}
 
-		let finishReason = logItem.finish_reason;
+		let loopEndReason = logItem.finish_reason;
 
 		const messages_uc = unconscious(messages);
-		const tone = FINISH_REASON_TONE[finishReason];
+		const tone = FINISH_REASON_TONE[loopEndReason];
 		let isSuccess = tone != null;
 
 		const promises = [];
@@ -385,7 +384,7 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 
 			let needUpdate;
 			const resumeId = conversation.resumeId;
-			if (finishReason !== 'error' || !(String(assistantMessage.error).includes(ALLOW_RESUME))) {
+			if (loopEndReason !== 'error' || !(String(assistantMessage.error).includes(ALLOW_RESUME))) {
 				if (resumeId) {
 					promises.push(jsonFetch(resolveDBRelativeURL(cfg.endpoint)+"/abort/"+resumeId, {
 						key: cfg.accessToken,
@@ -404,7 +403,7 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 				}
 			}
 
-			const needLog = logItem.request_id && (finishReason !== 'error' || logItem.input_tokens);
+			const needLog = logItem.request_id && (loopEndReason !== 'error' || logItem.input_tokens);
 			const temporary = conversation.temporary;
 			// idb 写这个，因为数据库事务结束时机不确定
 			if (temporary || isIDB) assistantMessage[LOG_CACHE] = logItem;
@@ -450,9 +449,12 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 
 			if (flags) {
 				if ((flags&TC_NEED_INTERACTION) || (cfg.pausePolicy === PP_INTERACTIVE && (flags&TC_ERROR))) {
-					finishReason = 'interrupt';
-					if (!assistantMessage.tool_calls.some(s => s.function.name === 'Wait'))
+					if (!assistantMessage.tool_calls.some(s => s.function.name === 'Wait')) {
 						notifyUser(conversation, "请回答问题 (需要用户交互)", true);
+						loopEndReason = 'pause';
+					} else {
+						loopEndReason = 'wait';
+					}
 				} else if (retryCount < cfg.toolRetryLimit && (flags&TC_SCHEMA_ERROR)) {
 					conversation[RETRY_COUNT] = retryCount + 1;
 					safelyRemoveLastMessage(messages, assistantMessage);
@@ -469,7 +471,7 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 				assistantMessage.tool_responses = tc.map(() => ({}));
 				// 因为走到这个分支我们一定要停，所以是ok时停
 				if (isSuccess) {
-					finishReason = 'interrupt';
+					loopEndReason = 'limit';
 					if (toolTurnReached) {
 						messages.push({
 							role: "assistant",
@@ -492,7 +494,7 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 		const capture = extraAction?.capture;
 		if (capture) {
 			safelyRemoveLastMessage(messages, assistantMessage);
-		} else if ('error' !== finishReason && 'interrupt' !== finishReason) {
+		} else if ('error' !== loopEndReason && 'interrupt' !== loopEndReason) {
 			if (!conversation.title) {
 				if (logItem[TITLE]) {
 					setConversationTitle(conversation, logItem[TITLE], true);
@@ -504,7 +506,7 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 
 			const max = cfg.maxContext;
 			if (max && conversation.contextUsage >= max) {
-				finishReason = 'interrupt';
+				loopEndReason = 'limit';
 				messages.push({
 					role: "assistant",
 					finish_reason: 'error',
@@ -512,25 +514,30 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 				});
 			}
 		}
-		if (hasPendingInput()) finishReason = 'userInput';
+		if (isSuccess && hasPendingInput()) loopEndReason = 'pause';
+
+		const arr = ['loopResp', loopEndReason];
 
 		commitMessage();
-		promises.push(EVENT_BUS.post(['loopResp'], conversation, finishReason, assistantMessage));
-		await Promise.all(promises);
-
+		promises.push(EVENT_BUS.post(arr, conversation));
 		if (commitedDueToToolTimeout) {
 			markMessageDirty(assistantMessage);
-			await updateConversation(conversation, messages_uc);
+			promises.push(updateConversation(conversation, messages_uc));
 		}
+
+		await Promise.all(promises);
+
+		// 允许事件修改这个数组，虽然有点hack。
+		loopEndReason = arr[1];
 
 		// update context usage
 		if (isDisplaying()) $update(updateConversationUI);
 
-		if (capture) return [finishReason, assistantMessage];
+		if (capture) return [loopEndReason, assistantMessage];
 
 		if (abort.signal.aborted) return false;
 
-		return finishReason;
+		return loopEndReason;
 	} catch (e) {
 		// resume failed
 		if (writeProtect && e.status === 404) return 'interrupt';
@@ -543,6 +550,7 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 		if (!IS_ANDROID_BUILD) document.title = runningNow ? `工作中(${runningNow}) - ${PAGE_TITLE}` : PAGE_TITLE;
 		$update(updateConversationListUI);
 		abort.value = null;
+		//finishCallback();
 	}
 }
 

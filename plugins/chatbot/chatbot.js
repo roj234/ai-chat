@@ -230,7 +230,7 @@ class Chatbot {
 					});
 				}
 			}
-		} while (result === 'tool_calls');
+		} while (result === 'tool_calls' || result === 'inject');
 		return result;
 	}
 

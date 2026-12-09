@@ -1,10 +1,11 @@
-import {messages, selectedConversation, VID_FAKE_LAST_USER} from "/src/states.js";
+import {messages, selectedConversation, updateMessageIf, VID_FAKE_LAST_USER} from "/src/states.js";
 import {updateConversation} from "/src/database.js";
 import {enableBranches} from "/src/utils/BranchManager.js";
 import {$stampLock, unconscious} from "unconscious";
 import {agentLoop} from "/src/api-request.js";
 import {COMMAND_REGISTRY} from "/src/commands.js";
 import {USER_PROMPT, USER_PROMPT_ROLE} from "../pluginApi.js";
+import {openModal} from "../../src/components/Layer.js";
 
 const prompt = `Pause the current task and write a structured Markdown handoff for the assistant that will resume it. Assume the handoff will be its only conversation history.
 
@@ -64,10 +65,31 @@ COMMAND_REGISTRY['compact'] = [
 		}
 
 		if (finishReason === 'stop' && assistantMessage.content.trim().startsWith("# Task Handoff")) {
-			bm.fold(0, bm.length-1, {
-				time: Date.now(),
-				content: assistantMessage.content,
-			});
+			await new Promise(r => openModal({
+				title: "如何处理历史？",
+				message: "【删除】过去的对话记录或【折叠】它们。",
+				confirmMessage: "删除",
+				accent: "danger",
+				onConfirm() {
+					bm.splice(0, bm.length, {
+						role: 'user',
+						label: '上下文总结',
+						time: Date.now(),
+						content: `<system-remainder type='compact-summary'>
+${assistantMessage.content}
+</system-remainder>`
+					});
+					r();
+				},
+				cancelMessage: "折叠",
+				onCancel() {
+					bm.fold(0, bm.length-1, {
+						time: Date.now(),
+						content: assistantMessage.content,
+					});
+					r();
+				}
+			}));
 		} else {
 			assistantMessage.error ||= '总结失败: 格式非法';
 			bm.push(assistantMessage);
@@ -76,6 +98,7 @@ COMMAND_REGISTRY['compact'] = [
 		lock[0] = lock[0];
 		bm.setLeaf(rawMessages.at(-1));
 		await updateConversation(conv, bm);
+		updateMessageIf(conv);
 	},
 	'总结当前对话'
 ];

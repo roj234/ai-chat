@@ -3,12 +3,9 @@ import {getMessages, updateConversation} from "/src/database.js";
 import {submitUserChatMessage} from "./api-request.js";
 import {lockConversation, unlockConversation} from "./conversation-lock.js";
 import {getImmediateMessages} from "./database.js";
-import {queueMacrotask} from "unconscious/common/queueMacrotask.js";
+import {debugSymbol} from "@roj234/shared";
 
-function doInsert(msgs, items) {
-	const last = msgs.at(-1);
-	if (cannotInsertAfter(last)) return items;
-
+function doInsert(last, msgs, items) {
 	const deferred = [];
 	const flag = last.finish_reason !== 'stop';
 	for (let item of items) {
@@ -31,6 +28,8 @@ function doInsert(msgs, items) {
 	return deferred;
 }
 
+const NEEDS_CONTINUE = debugSymbol("NeedsContinue");
+
 /**
  * 向会话注入消息。
  *
@@ -40,28 +39,35 @@ function doInsert(msgs, items) {
 export const injectMessages = async (conv, ...items) => {
 	if (conv[LOCKED]) return;
 
-	if (runningConversations.has(conv.id)) {
-		(conv.pendingMessages??=[]).push(...items);
-		EVENT_BUS.post(['messageInject', 'pending'], conv);
-		await updateConversation(conv);
-		return false;
-	}
+	if (!runningConversations.has(conv.id)) {
+		let msgs;
+		lockConversation(conv.id);
+		try {
+			msgs = await getMessages(conv);
+			const last = msgs.at(-1);
+			if (!cannotInsertAfter(last) && !runningConversations.has(conv.id)) {
+				const remain = doInsert(last, msgs, items);
+				if (remain.length) {
+					(conv.pendingMessages??=[]).push(...remain);
+				}
+				if (remain.length < items.length) {
+					submitUserChatMessage(true, conv, true).then(e => {
+						if (e === false) conv[NEEDS_CONTINUE] = 1;
+					})
+				}
 
-	let msgs;
-	lockConversation(conv.id);
-	try {
-		msgs = await getMessages(conv);
-		const remain = doInsert(msgs, items);
-		if (remain.length) {
-			(conv.pendingMessages??=[]).push(...remain);
+				await updateConversation(conv, msgs);
+				return true;
+			}
+		} finally {
+			unlockConversation(conv.id);
 		}
-		await updateConversation(conv, msgs);
-	} finally {
-		unlockConversation(conv.id);
 	}
 
-	submitUserChatMessage(true, conv);
-	return true;
+	(conv.pendingMessages??=[]).push(...items);
+	EVENT_BUS.post(['messageInject', 'pending'], conv);
+	await updateConversation(conv);
+	return false;
 };
 
 /**
@@ -75,24 +81,39 @@ export const cannotInsertAfter = m => m?.role === 'assistant' && (m.error || m.f
  *
  * @param {AiChat.Conversation} conv
  * @param {AiChat.Message[]} messages
+ * @param {AiChat.Message} [last]
  * @return {void | Promise<void>}
  */
-export const flushNotifications = (conv, messages) => {
+const flushNotifications = (conv, messages, last) => {
 	const pm = conv.pendingMessages;
 	if (pm && !conv[LOCKED]) {
-		const remain = doInsert(messages, pm);
+		if (!last) {
+			last = messages.at(-1);
+			if (cannotInsertAfter(last)) return;
+		}
+
+		const remain = doInsert(last, messages, pm);
 		if (remain.length) conv.pendingMessages = remain;
 		else delete conv.pendingMessages;
 		if (remain.length === pm.length) return;
 
 		updateMessageIf(conv);
 		EVENT_BUS.post(['messageInject', 'flushed'], conv);
-		queueMacrotask(() => {
-			submitUserChatMessage(true, conv);
-		})
-		return updateConversation(conv, messages);
+		return updateConversation(conv, messages).then(() => {
+			if (conv.pendingMessages) return flushNotifications(conv, messages, last);
+		});
 	}
 }
 
 EVENT_BUS.on(['loopReq'], conv => flushNotifications(conv, getImmediateMessages(conv)));
-EVENT_BUS.on(['loopResp'], conv => flushNotifications(conv, getImmediateMessages(conv)));
+EVENT_BUS.on(['loopResp'], (conv, ev) => {
+	const p = flushNotifications(conv, getImmediateMessages(conv));
+	if (p || conv[NEEDS_CONTINUE]) {
+		delete conv[NEEDS_CONTINUE];
+
+		const origKind = ev[1];
+		if (origKind === 'stop' || origKind === 'wait')
+			ev[1] = 'inject';
+		return p;
+	}
+});

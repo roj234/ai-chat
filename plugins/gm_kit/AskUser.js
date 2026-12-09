@@ -8,6 +8,7 @@ const USER_PREFIX = "User choice:\n";
 const STATE = debugSymbol("state");
 const getContent = response => response.content?.slice(response.content.startsWith(USER_PREFIX) ? USER_PREFIX.length : 0);
 
+const userDidNotAnswer = 'User did not answer';
 /**
  *
  * @type {AiChat.FunctionTool<{data: {title: string, options: string[]}}>}
@@ -45,8 +46,8 @@ export const AskUser = {
 		const par = getToolParameters(ctx, tc);
 		return <div className={'rp-choice-label'}>✦ {par.question}</div>;
 	},
-	script({options}) {
-		return options[0];
+	script() {
+		return userDidNotAnswer;
 	},
 	keyFunc(keys, response, frozen) {
 		const state = response[STATE];
@@ -66,7 +67,7 @@ export const AskUser = {
 		$watch(content, () => {
 			const value = unconscious(content).trim();
 			response.success = true;
-			response.content = value ? USER_PREFIX + value : 'User did not answer';
+			response.content = value ? USER_PREFIX + value : userDidNotAnswer;
 			markMessageDirty(message);
 			$update(inputText);
 		}, false);

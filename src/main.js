@@ -483,8 +483,9 @@ addEventListener("load", () => {
 		else EVENT_BUS.on('lea', playLoadedAnimation);
 
 		// 初始化配置面板的DOM，必须在插件加载之后
+		let toggleSettingUI = AS_IS;
 		const settings = createSettingDialog(GLOBAL_SETTINGS, config, onSettingChanged);
-		const toggleSettingUI = settings.showHide;
+		toggleSettingUI =  settings.showHide;
 		/**
 		 * @type CSSStyleDeclaration
 		 */

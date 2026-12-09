@@ -243,6 +243,7 @@ export const getMessages = async conversation => {
 	return metadata.then(json => {
 		_copyConversationData(conversation, json);
 		conversation.id = id;
+		EVENT_BUS.post(['convSync'], conversation);
 		return messages.catch(err => {
 			if (err.status !== 304) throw err;
 			return cached;

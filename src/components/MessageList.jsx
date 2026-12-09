@@ -686,7 +686,7 @@ class MessageListItem {
 				 * @param {AiChat.AssistantMessage} msg
 				 */
 				const endTimeOf = msg => {
-					if (!msg.finish_reason) return 0;
+					if ('' === msg.finish_reason) return 0;
 					const start = msg.time ?? Date.now();
 					return start + (msg[LOG_CACHE]?.duration ?? 0);
 				};
@@ -932,7 +932,7 @@ export function MessageList({messages, navBar }) {
 				const old = [...msgs];
 				msgs.setLeaf(msgs[self.index-1]);
 				switchBranch(old, msgs, conv);
-				submitUserChatMessage();
+				submitUserChatMessage(true);
 				$update(messages);
 			}
 			break;
