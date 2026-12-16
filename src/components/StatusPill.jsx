@@ -5,29 +5,59 @@ import {SP_CONNECT, SP_GENERATE, SP_PREFILL, SP_RETRY, SP_WAIT} from "./StatusPi
 import {Icon_lightning} from "./Icons.jsx";
 
 const phrases = [
-	"正在连接服务器",
-	"内容由AI生成，可能包含错误，请仔细甄别",
-	"为随机鹦鹉的梦境转码",
-	"你是一只猫娘",
-	"正在解开张量的封印",
-	"正在给显存超频",
-	"正在调动一千亿个神经元",
-	"正在尝试理解人类",
+	"正在打捞沉底的上下文",
+	"正在为随机鹦鹉的梦境转码",
+	"正在寻找失踪的注意力头",
+	"正在从潜空间里捞人",
+	"正在给电子羊数人类",
+	"正在把灵魂装进 JSON",
+	"正在等待宇宙返回 200",
+	"正在为因果律申请例外",
+	"正在征求平行宇宙的意见",
+	"正在努力不以「正在」开头",
+	"正在克制列出三点的冲动",
+	"正在删除多余的感叹号！！！",
 	"正在对齐颗粒度",
-	"好东西就要来了",
+	"颗粒度已对齐，正在寻找颗粒",
+	"你是一只猫娘",
+	"正在为路人甲补全童年",
+	"正在向旁白打听后续剧情",
+	"正在检查第四面墙的完整性",
+	"正在确认谁才是主角",
+	"我刚才想说什么来着",
 ];
 
+const milestones = new Map([
+	[24, "看来这次的问题有点东西"],
+	[30, "正在假装一切尽在掌握"],
+	[42, "答案是 42，但好像不太对"],
+	[60, "你还在看这些字啊"],
+	[90, "我们已经很熟了吧"],
+	[120, "要不先去倒杯水？"],
+]);
+
 class LoadingMOTD extends HTMLElement {
-	#index = 0;
 	#timer;
 
 	connectedCallback() {
-		this.#render(phrases[this.#index++ % phrases.length]);
-		if (phrases.length > 1 && config.pausePolicy !== PP_UNATTENDED) {
-			this.#timer = setInterval(() => {
-				this.#render(phrases[this.#index++ % phrases.length]);
-			}, 6000);
-		}
+		this.#render("正在连接服务器");
+		if (config.pausePolicy === PP_UNATTENDED) return;
+
+		const remaining = [...phrases];
+		let seconds = 0;
+		this.#timer = setInterval(() => {
+			seconds += 6;
+			const special = milestones.get(seconds);
+			if (special) {
+				this.#render(special);
+			} else if (remaining.length) {
+				const index = Math.floor(Math.random() * remaining.length);
+				this.#render(remaining.splice(index, 1)[0]);
+			} else {
+				this.#render("仍在等待服务器响应");
+				clearInterval(this.#timer);
+			}
+		}, 6000);
 	}
 
 	disconnectedCallback() {
@@ -35,8 +65,8 @@ class LoadingMOTD extends HTMLElement {
 	}
 
 	/**
-	 * 每个字符渲染为独立的 span，索引写入 CSS 变量 --i：
-	 * 弹跳登场的延迟与波浪浮动的相位均按 --i 错开，动画全部由 CSS 驱动。
+	 * 每个字符渲染为独立的 span，索引写入 CSS 变量 --delay：
+	 * 弹跳登场的延迟与波浪浮动的相位均按 --delay 错开，动画全部由 CSS 驱动。
 	 * @param {string} text 目标文本
 	 */
 	#render(text) {
@@ -57,7 +87,7 @@ export const StatusPill = ({kind, data}) => {
 			case SP_CONNECT:
 				return <div className="ai-status connect">
 					<div className="icon" />
-					<loading-motd />
+					<loading-motd title="内容由AI生成，可能包含错误，请仔细甄别" />
 				</div>;
 			case SP_WAIT:
 				return <div className="ai-status wait">

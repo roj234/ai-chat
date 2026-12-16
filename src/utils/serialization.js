@@ -3,8 +3,9 @@ import {deepEntries} from "unconscious/common/json-schema-utils.js";
 import {showToast} from "../components/Layer.js";
 import {prettyError} from "./utils.js";
 import {SHA256} from "unconscious/common/SHA256.js";
-import {encodeRawMsg} from "@roj234/msgpack";
+import {encodeMsg, encodeRawMsg} from "@roj234/msgpack";
 import {base64Encode} from "@roj234/shared/base64";
+import {msgpack_schema} from "../../common/wire-compression-schema.js";
 
 let uploadingHashes = 0;
 let closeToast;
@@ -170,4 +171,10 @@ export const objectIdentityHash = async obj => {
 		replacer: mapping.size ? (value) => mapping.get(value) ?? value : null
 	});
 	return base64Encode(new Uint8Array(hasher.digest()), true);
+};
+
+export const serializeMsgpack = async (obj) => {
+	const mapping = new Map;
+	await encodeObjects(obj, mapping);
+	return encodeMsg(obj, msgpack_schema, mapping.size ? (value) => mapping.get(value) ?? value : null);
 };

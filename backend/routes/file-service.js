@@ -5,7 +5,7 @@ import {spawn} from 'node:child_process';
 import {readBOM} from "/common/chardet.js";
 import iconv from "iconv-lite";
 import {getToolchainPrompt, updateBash} from "./fs/checkToolchain.js";
-import {createTextFileEditHelper, GREP_MAX_COLUMNS} from "/common/fs-common.js";
+import {createTextFileEditHelper, GREP_MAX_COLUMNS, parseReadFooter} from "/common/fs-common.js";
 import {ACL} from "/common/ACL.js";
 import {pipeline} from "node:stream/promises";
 import {formatSize} from "unconscious/common/Utils.js";
@@ -14,12 +14,12 @@ import {compileGlobPattern, emptyAsyncGenerator, generateGlobCode} from "/common
 import {Transform, Writable} from 'node:stream';
 import {pathFilter} from './fs/paths.js';
 // noinspection ES6UnusedImports
-import {mpscScheduler} from "/common/pure-utils.js";
+import {mpscScheduler, sleep} from "/common/pure-utils.js";
 import {getContentType} from "@roj234/ie/utils/mimeTypes.js";
 import {safeStat, serveFile} from "@roj234/ie/utils/serveFile.js";
 import {HttpError} from "../app.js";
 import {ENABLE_THUMBNAIL, FS_COMMAND_TIMEOUT, FS_UPDATE_BASH} from "../config.js";
-import {IS_WIN, killProcess} from "./fs/process.js";
+import {IS_WIN, killProcess, writeStdin} from "./fs/process.js";
 import {ANSI_SEQ} from "@roj234/ansi2html/seq";
 import {isThumbAvailable, ThumbnailManager} from "./fs/thumbnail.js";
 import os from "node:os";
@@ -660,6 +660,8 @@ nlink: ${stats.nlink}`);
 			}
 		});
 
+		// Pipe failures also emit 'error' after the write/end callback reports them.
+		child.stdin?.on('error', () => {});
 		let head = Buffer.alloc(0), tail = Buffer.alloc(0);
 		let totalBytes = 0;
 
@@ -727,8 +729,8 @@ nlink: ${stats.nlink}`);
 		});
 
 		let timer = setTimeout(() => {
-			child.stdout.removeAllListeners('data');
-			child.stderr.removeAllListeners('data');
+			child.stdout.off('data', onData);
+			child.stderr.off('data', onData);
 
 			if (kill) {
 				killProcess(child);
@@ -780,14 +782,12 @@ nlink: ${stats.nlink}`);
 					let logFile = dir+logName; // 这个给AI看
 					let log = '', logLines = 0;
 					if (stat.size) {
-						log = await teh.read({ path: logAbsolutePath, offset: -50, maxChars: 4096, noWarn: true }, { fsRoot: '' })
+						log = await teh.read({ path: logAbsolutePath, offset: -50, maxChars: 4096 }, { fsRoot: '' })
 							.catch((e) => "InternalError: "+(e.message ?? e));
 
-						const chunks = log.lastIndexOf('\x03');
-						if (chunks < 0) logLines = 99;
-						else {
-							logLines = parseInt(log.slice(log.lastIndexOf(' ')), 10);
-						}
+						const footer = parseReadFooter(log);
+						// Keep the log file if the preview is incomplete or failed.
+						logLines = footer && !footer.warning ? footer.total : Infinity;
 					}
 
 					if (logLines <= 50 && log.length < 4000)
@@ -953,20 +953,46 @@ logPath: ${logFile}`
 		});
 
 		router.post('/feed', async (ctx) => {
-			const { pid, content } = await ctx.readAsObject();
+			const { pid, content, eof } = await ctx.readAsObject();
 			const info = processes.get(pid);
 
 			if (!info) return sendText(ctx.res, `Error: process died or not started by agent.`);
 
-			const { child, logFile, timer } = info;
+			const { child, logFile } = info;
+			// 在写入前监听，避免漏掉进程的即时回复。
+			const chunks = [];
+			let bytes = 0;
+			const collect = chunk => {
+				if (bytes < OUTPUT_LIMIT) chunks.push(chunk.subarray(0, OUTPUT_LIMIT - bytes));
+				bytes += chunk.length;
+			};
 
-			const result = await new Promise((resolve, reject) => {
-				child.stdin.write(content, (err) => {
-					err ? reject(err) : resolve();
-				});
-			});
+			child.stdout.on('data', collect);
+			child.stderr.on('data', collect);
+			try {
+				await Promise.all([
+					writeStdin(child.stdin, content, eof),
+					sleep(250)
+				]);
+			} catch (err) {
+				return sendText(ctx.res, `Error: ${err.message}`);
+			} finally {
+				child.stdout.off('data', collect);
+				child.stderr.off('data', collect);
+			}
 
-			sendText(ctx.res, `Successfully written, read ${logFile} for new output.`);
+			const status = eof ? 'Stdin closed' : 'Successfully written';
+			if (!bytes) return sendText(ctx.res, `${status}, read ${logFile} for new output.`);
+
+			const buffer = Buffer.concat(chunks);
+			let output;
+			try {
+				output = guessCharset(buffer);
+			} catch {
+				output = buffer.toString();
+			}
+			if (bytes > OUTPUT_LIMIT) output += `\n[Output truncated, read ${logFile} for full output.]`;
+			sendText(ctx.res, `${status}\n${output}`);
 		});
 
 		router.post('/spawn', async (ctx) => {

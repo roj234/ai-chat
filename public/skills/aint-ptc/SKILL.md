@@ -110,3 +110,9 @@ await consume(toConsume);
 - 每次 RunJS 调用最多执行 100 次工具调用。
 - 顶层函数返回后无法再执行工具调用，未触发的定时器被取消，日志被丢弃
   - 依然可以操作文件系统、等待原生异步 Promise（如网络、流等）、发送通知
+
+## 沙箱
+
+- 沙箱的 ESM 是模拟的，在模块初始化后，不支持 live bindings
+- 沙箱的 ESM 支持 import attributes text 和 JSON
+- For Uint8Array, use \`fs.writeFile(path, data, { transfer: true })\` (or appendFile) to transfer the buffer ownership for better performance. The returned promise resolves to a new Uint8Array with the same content; the original buffer becomes invalid.

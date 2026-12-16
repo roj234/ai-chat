@@ -30,6 +30,7 @@ import {createSyncManager, createSyncValidateMiddleware} from "./syncServer.js";
 import {createZipRouter} from "./utils/zipRouter.js";
 import {closeAllConnections} from "./utils/UserManager.js";
 import {isLanAddress} from "/common/isLanAddress.js";
+import {sleep} from "../common/pure-utils.js";
 
 const shutdownHooks = [];
 globalThis.AiChatAPI.addShutdownHook = (hook) => shutdownHooks.push(hook);
@@ -210,8 +211,9 @@ if (process.env.AINT_AUTORESTART) {
 }
 
 const server = serverType.createServer(serverOptions, (req, res) => router.handle(req, res));
+let wss;
 if (ENABLE_SYNC) {
-	const wss = new WebSocketServer({
+	wss = new WebSocketServer({
 		server,
 		path: "/api/sync",
 		maxPayload: 65536,
@@ -270,16 +272,45 @@ server.listen(PORT, addr, () => {
 	console.log(`  内置前端: ${zipPath?frontendVersion:"无"}`);
 });
 
-async function closeServer() {
+let closeServer = () => {
+	const p = doCloseServer();
+	closeServer = () => p;
+	return p;
+}
+
+async function doCloseServer() {
 	console.log('[shutdown] 正在退出...');
-	const result = await Promise.allSettled([
-		...shutdownHooks.map(fn => fn()),
-		closeAllConnections()
-	]);
-	for (const item of result) {
-		const error = item.reason;
-		if (error) console.error('[shutdown]', error);
+	const closed = new Promise(resolve => server.close(resolve));
+
+	// 主动断开同步连接
+	if (wss) {
+		wss.close();
+		for (const ws of wss.clients) {
+			ws.terminate();
+		}
 	}
+
+	// 给普通请求一点完成时间
+	await Promise.race([
+		closed,
+		sleep(500)
+	]);
+
+	// 强制断开剩余 HTTP 连接
+	server.closeAllConnections();
+
+	// 关闭其他依赖
+	const result = await Promise.allSettled(
+		shutdownHooks.map(fn => Promise.resolve().then(fn))
+	);
+
+	for (const item of result) {
+		if (item.status === 'rejected')
+			console.error('[shutdown]', item.reason);
+	}
+
+	// 最后关闭数据库
+	await closeAllConnections();
 }
 
 // 封装一个优雅退出的函数

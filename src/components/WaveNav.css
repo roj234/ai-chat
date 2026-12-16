@@ -8,24 +8,30 @@
 		right: 10px;
 		top: 50%;
 		transform: translateY(-50%);
-		display: flex;
-		flex-direction: column;
-		align-items: flex-end;
-		padding: 16px 6px 16px 16px;
-		touch-action: none; /* 极其重要：阻止手机上下滑动手势触发浏览器滚动 */
+		--wave-row: 18px;
+		width: 32px;
+		max-height: min(60dvh, 540px);
+		overflow-y: auto;
+		overscroll-behavior-y: contain;
+		touch-action: pan-y pinch-zoom;
+		scrollbar-width: none;
+		user-select: none;
+		&::-webkit-scrollbar { display: none; }
+		&.-in { width: 54px; }
 
-		/*
-		 * 1. 优化性能，反正mousemove每帧触发，加动画反而不跟手
-		 * 2. 结束时不需要我全部赋值 width: ""
-		 */
 		&:not(.-in) .-bar {
-			transition: width 0.08s ease-out, background-color 0.15s;
 			width: 10px !important;
 		}
 	}
 
+	.-track { position: relative; }
 	.-item {
-		height: 18px;
+		position: absolute;
+		inset: 0 0 auto;
+		height: var(--wave-row);
+		box-sizing: border-box;
+		padding-right: 6px;
+		justify-content: flex-end;
 		display: flex;
 		align-items: center;
 		cursor: pointer;
@@ -84,6 +90,12 @@
 
 @media (max-width: 767px) {
 	.wave-nav {
-		.-nav { right: 0; }
+		.-nav {
+			--wave-row: 32px;
+			right: 0;
+			width: 26px;
+			max-height: min(40dvh, 288px);
+		}
+		.-tooltip { max-width: calc(100vw - 100px); }
 	}
 }

@@ -28,14 +28,15 @@ const bufferedWriter = (send, abort) => {
 	let tmpSize = 0;
 	return new WritableStream({
 		write(arr) {
-			if (tmpSize + arr.length > FLUSH_THRESHOLD) {
+			const size = arr.byteLength ?? arr.size;
+			if (tmpSize && tmpSize + size > FLUSH_THRESHOLD) {
 				const blob = new Blob(tmp);
 				tmp = [arr];
-				tmpSize = 0;
+				tmpSize = size;
 				return send(blob, false);
 			}
 			tmp.push(arr);
-			tmpSize += arr.length;
+			tmpSize += size;
 		},
 		close: () => {
 			const blob = new Blob(tmp);
@@ -155,7 +156,7 @@ export const vfsDownloadMultiple = async (fs, items, archiveName) => {
 	});
 	/** @type {DownloadJob[]} */
 	const jobs = [];
-	/** @type {WritableStreamDefaultWriter} */
+	/** @type {WritableStream | WritableStreamDefaultWriter} */
 	let writer;
 	let totalSize = 0;
 	try {
@@ -213,6 +214,7 @@ export const vfsDownloadMultiple = async (fs, items, archiveName) => {
 				blob = new File([blob], name, { type: blob.type });
 				downloadFile(blob);
 			} else {
+				writer = target;
 				/** @type {Response} */
 				let res = await callFileSystemFunc(fs, 'readRaw', {path, stream: true, signal});
 				let received = 0;
@@ -220,8 +222,6 @@ export const vfsDownloadMultiple = async (fs, items, archiveName) => {
 				const meter = speedMeter(totalSize, (pct, obj) => {
 					state.value = name+` ${(pct * 100).toFixed(2)}% (${formatSize(obj.speed)}/s, ETA ${formatDuration(obj.eta)})`
 				});
-
-				writer = target;
 
 				let error;
 				for (let attempt = 0; attempt < MAX_RETRY; attempt++) {
@@ -332,10 +332,15 @@ export const vfsDownloadMultiple = async (fs, items, archiveName) => {
 				downloadFile(blob);
 			}
 		}
+
+		if (writer) {
+			state.value = '正在保存文件';
+			await writer.close();
+		}
 	} catch (e) {
+		await writer?.abort(e).catch(() => {});
 		if (!signal.aborted) throw e;
 	} finally {
-		await writer?.close().catch(e => {});
 		close();
 	}
 };

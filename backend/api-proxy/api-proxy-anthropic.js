@@ -451,9 +451,10 @@ function upstreamError(err) {
  * @param {?string} logPath
  * @param {AiChatBackend.RouteContext} ctx
  * @param {Array<Function>} [moderationHandlers]
+ * @param {{new_cached: string[]}} [firstChunk]
  * @returns {Promise<void>}
  */
-export async function anthropicProxyHandler(body, target, logPath, ctx, moderationHandlers) {
+export async function anthropicProxyHandler(body, target, logPath, ctx, moderationHandlers, firstChunk) {
 	const converted = convertAnthropicRequest(body);
 
 	let base = target.url;
@@ -483,7 +484,7 @@ export async function anthropicProxyHandler(body, target, logPath, ctx, moderati
 	 */
 	const emit = (delta, extra = {}) => {
 		if (!pm.req) {
-			extra.resumable = pm.begin(extra.id ?? 'chatcmpl-' + Date.now(), target);
+			extra.resumable = pm.begin(extra.id ?? 'chatcmpl-' + Date.now(), firstChunk);
 		}
 
 		pm.send(JSON.stringify({choices: [{index: 0, delta}], ...extra}));
@@ -531,6 +532,7 @@ export async function anthropicProxyHandler(body, target, logPath, ctx, moderati
 			if (eventName === '\0') {
 				if (event.type === 'error' || event.error) throw upstreamError(event.error ?? event);
 				const resp = convertAnthropicResponse(event);
+				if (firstChunk) Object.assign(resp, firstChunk);
 				completion.usage = resp.usage;
 				nonStreamHandled = true;
 				log('非流响应', pm.keyId, resp.id, {

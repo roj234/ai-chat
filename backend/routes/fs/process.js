@@ -3,6 +3,23 @@ import {spawn} from "node:child_process";
 export const IS_WIN = process.platform === 'win32';
 
 /**
+ * @param {import('node:stream').Writable | null} stdin
+ * @param {string} content
+ * @param {boolean} [eof]
+ */
+export async function writeStdin(stdin, content, eof = false) {
+	if (typeof eof !== 'boolean') throw new TypeError('eof must be a boolean');
+	if (eof && content === undefined) content = '';
+	if (typeof content !== 'string') throw new TypeError('Provide content or set eof=true');
+	if (!stdin?.writable) throw new Error('Process stdin is closed');
+	await new Promise((resolve, reject) => {
+		const done = err => err ? reject(err) : resolve();
+		if (eof) stdin.end(content, done);
+		else stdin.write(content, done);
+	});
+}
+
+/**
  * 结束进程树。
  * @param {import('node:child_process').ChildProcess} child
  * @param {number} [gracePeriod] SIGTERM 升级到 SIGKILL 的宽限期(ms)，0 表示立即升级

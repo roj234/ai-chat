@@ -148,6 +148,8 @@ EVENT_BUS.on('convDel', (data, path) => {
 	fastLookup.delete(path[1]);
 });
 
+EVENT_BUS.on('syncBegin', () => fastLookup.clear());
+
 /**
  * @param {number} id
  * @return {AiChat.Conversation | null}

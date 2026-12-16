@@ -37,10 +37,10 @@ export class ProxyResumeManager {
 
 	/**
 	 * @param {string} id
-	 * @param {AiChatBackend.SSEProxyTarget} owner
+	 * @param {{new_cached: string[]}} [firstChunk] 消息引用缓存回执
 	 * @return {{now: number, start: number}}
 	 */
-	begin(id, owner) {
+	begin(id, firstChunk) {
 		log('响应开始', this.keyId, id);
 
 		const now = Date.now();
@@ -71,6 +71,7 @@ export class ProxyResumeManager {
 
 		if (!ctx.res.headersSent)
 			ctx.res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+		if (firstChunk) this.send(JSON.stringify(firstChunk));
 		return completion.resumable = { start, now };
 	}
 

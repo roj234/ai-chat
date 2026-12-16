@@ -61,7 +61,7 @@ onConversationLoaded((conv, path, messages) => {
 	if (conv.activatedModules?.has(ID)) registerRole(conv, messages);
 });
 
-registerToolset("MultimediaGeneration", "启用内联生成和导演标记\n[管理](aint-fs://rp_media) [说明](aint-send://根据上述资料，请教我如何使用角色扮演功能 $rp-guide )", [], {
+registerToolset("MultimediaGeneration", "启用内联生成和导演标记\n[管理](aint-fs://rp_media) [说明](<aint-send://根据上述资料，请教我如何使用角色扮演功能 $rp-guide >)", [], {
 	async onActivated(conv) {
 		const rpm = (conv.mnt??={}).rpm ??= {
 			fs_builtin: true,

@@ -82,20 +82,9 @@ export const webviewStreamDownloadFile = (blob, filename, isLast, id) => {
 	return fetch(url, {
 		method: 'POST',
 		body: blob,
-	}).then(r => r.text(), e => {
-		alert(e.message);
-	});
-};
-
-const saveBlobByLocalHttp = (blob, filename) => {
-	const port = WebViewApi.serverPort();
-	const token = WebViewApi.getToken();
-	const url = `http://127.0.0.1:${port}/save?filename=${encodeURIComponent(filename)}&tk=${token}`;
-	return fetch(url, {
-		method: 'POST',
-		body: blob,
-	}).then(r => r.text(), e => {
-		alert(e.message);
+	}).then(r => {
+		if (!r.ok) throw new Error(`HTTP ${r.status}`);
+		return r.text();
 	});
 };
 
@@ -103,11 +92,11 @@ const saveBlobByLocalHttp = (blob, filename) => {
  * 下载文件。url 走 Android DownloadManager；Blob/File 通过本地 HTTP 直传给 Android 写入 Downloads。
  * @param {string | Blob} file
  * @param {string} filename
- * @return {Promise<void> | void}
+ * @return {Promise<string> | void}
  */
 export const webviewDownloadFile = (file, filename) => {
 	filename = String(filename || 'download');
-	if (file instanceof Blob) return saveBlobByLocalHttp(file, filename);
+	if (file instanceof Blob) return webviewStreamDownloadFile(file, filename, true);
 	WebViewApi.downloadFile(String(file.toUrl?.() || file), filename);
 };
 

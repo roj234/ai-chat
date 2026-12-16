@@ -1,12 +1,12 @@
 import {config, EVENT_BUS} from "../states.js";
-import {decodeObjects, encodeObjects, serializeJSON} from "../utils/serialization.js";
+import {decodeObjects, serializeJSON, serializeMsgpack} from "../utils/serialization.js";
 import {initSync} from "./syncClient.js";
-import {decodeMsg, encodeMsg} from "@roj234/msgpack";
+import {decodeMsg} from "@roj234/msgpack";
 import {msgpack_schema, msgpack_schema_version} from "/common/wire-compression-schema.js";
 import {SHA256} from "unconscious/common/SHA256.js";
 import {base64Encode} from "@roj234/shared/base64";
 import {connectBestServer, prettyError} from "../utils/utils.js";
-import {$store, $update, AS_IS, debugSymbol, unconscious} from "unconscious";
+import {$state, AS_IS, debugSymbol, unconscious} from "unconscious";
 import {openModal, showToast} from "../components/Layer.js";
 import {delta, patch, rep} from "@roj234/shared/objects";
 import {PROTOCOL_VERSION} from "/backend/sync.js";
@@ -22,23 +22,16 @@ import {
 import {LRUCache} from "@roj234/lru-cache";
 import {sleep, throwDOMException} from "/common/pure-utils.js";
 import {isLanAddress} from "/common/isLanAddress.js";
+import {IndexedDBAccess} from "../utils/dbAccess.js";
 
 let clientId;
 
-const messageQueue = $store("mq", [], { persist: true,
-	ser(o) {
-		return o.length ? JSON.stringify(o) : undefined;
-	},
-	deser(s) {
-		return JSON.parse(s) || [];
-	}
+const [retryQueueDB] = IndexedDBAccess(APP_NAME+':retry', 1, (event) => {
+	const db = event.target.result;
+	db.createObjectStore('queue');
 });
-
-export const serializeMsgpack = async (obj) => {
-	const mapping = new Map;
-	await encodeObjects(obj, mapping);
-	return encodeMsg(obj, msgpack_schema, mapping.size ? (value) => mapping.get(value) ?? value : null);
-};
+const retryQueue = $state();
+const saveRetryQueue =  () => retryQueueDB((tx) => tx.objectStore('queue').put(unconscious(retryQueue), 0), true, "queue");
 
 /** @type {boolean} */
 export let serverAcceptMsgpack;
@@ -114,8 +107,8 @@ const runBatch = async () => {
 	const queue = batchQueue;
 	batchQueue = null;
 
-	const mq = unconscious(messageQueue);
-	let mqLength = mq.length;
+	const mq = unconscious(retryQueue) ?? (retryQueue.value = await retryQueueDB((tx) => tx.objectStore("queue").get(0), false, 'queue') ?? []);
+	let mqLength = retryQueue.length;
 	if (mqLength) {
 		// 如果切换了数据库服务器
 		if (!config._new) {
@@ -124,8 +117,9 @@ const runBatch = async () => {
 
 			const tmp = [];
 			mq.forEach(item => {
-				const key = item[IdempotencyKeyForReplay];
-				if (key === undefined || !keys.has(key)) tmp.push([JSON.parse(item), AS_IS, AS_IS]);
+				// 这个东西不需要活过页面重载
+				const key = item[1][IdempotencyKeyForReplay];
+				if (key === undefined || !keys.has(key)) tmp.push([item, AS_IS, AS_IS]);
 			});
 
 			queue.unshift(...tmp);
@@ -145,7 +139,7 @@ const runBatch = async () => {
 		}
 
 		if (mqLength) {
-			$update(messageQueue);
+			saveRetryQueue();
 			prevError?.();
 		}
 
@@ -155,45 +149,37 @@ const runBatch = async () => {
 		for (let q of queue) {
 			q[2](err);
 
-			/** @type {string} */
-			let action = q[0][0];
-			action = action.slice(action.indexOf("/")+1);
-			if (action.startsWith("set") || action.startsWith("upsert") || action.startsWith("delete")) {
-				const temp = new String(await serializeJSON(q[0]));
-
-				// 这个东西不需要活过页面重载
-				const key = q[0][1][IdempotencyKeyForReplay];
-				if (key) temp[IdempotencyKeyForReplay] = key;
-
-				mq.push(temp);
+			if (/\/(set|upsert|delete)/.test(q[0][0])) {
+				retryQueue.push(q[0]);
 			}
 		}
 
-		if (mq.length) {
-			if (err.status === 413 && mq.length > 1) {
-				for (const one of mq) {
-					batchQueue = [];
-					messageQueue.value = [one];
+		if (retryQueue.length) {
+			if (err.status === 413 && retryQueue.length > 1) {
+				for (const one of retryQueue) {
+					batchQueue ??= [];
+					retryQueue.value = [one];
 					runBatch();
 				}
 				return;
 			}
 
-			$update(messageQueue);
+			saveRetryQueue();
 			prevError?.();
 			prevError = showToast(<span className="row">
 				<span>
 					远程数据库错误:<br/>
 					{prettyError(err)}<br/>
-					{() => messageQueue.length} 条命令未发送<br/>
+					{() => retryQueue.length} 条写入未确认<br/>
 					刷新将自动重试<br/>
 				</span>
 				<button className="btn primary" onClick={() => {
-					batchQueue = [];
+					batchQueue ??= [];
 					runBatch().then((ok) => ok && location.reload());
 				}}>重试</button>
 				<button className="btn danger" onClick={() => {
-					messageQueue.value = [];
+					retryQueue.value = [];
+					saveRetryQueue();
 					prevError();
 				}}>丢弃</button>
 			</span>, '', 0);
@@ -326,6 +312,7 @@ const u_deleteKVList = batched("kvs/delete");
 
 /** @type {Map<string, AiChat.IDBKVList & Object>} */
 const kvsCache = new LRUCache(100);
+export const clearKvsCache = () => kvsCache.clear();
 const invalidateKvsCache = (name, path) => {
 	kvsCache.delete(path[1]+':'+name);
 };
@@ -474,22 +461,32 @@ export const u_deleteBlob = batched("blob/del");
 
 let maxBlobSize;
 
+const uploads = new WeakMap();
+
 /**
- *
  * @param {File|_FakeBlob} blob
  * @return {Promise<string>}
  */
-export const uploadBlob = async blob => {
+export const uploadBlob = blob => {
 	const existingHash = blob.hash;
-	if (existingHash) return existingHash;
+	if (existingHash) return Promise.resolve(existingHash);
 
+	let pending = uploads.get(blob);
+	if (!pending) {
+		pending = uploadOnce(blob).finally(() => uploads.delete(blob));
+		uploads.set(blob, pending);
+	}
+	return pending;
+};
+
+const uploadOnce = async blob => {
 	const hash = await blobHash(blob);
-	if (blob.hash === hash) return hash;
-	Object.defineProperty(blob, 'hash', { value: hash, });
 
 	try {
 		await u_getBlobInfo([hash, blob.name || '']);
-	} catch {
+	} catch (e) {
+		if (e !== 'not found') throw e;
+
 		let s = blob.name;
 
 		if (maxBlobSize && blob.size > maxBlobSize) throw '文件 '+(s || hash)+' 过大';
@@ -516,6 +513,7 @@ export const uploadBlob = async blob => {
 		if (!res.ok) throw await res.text();
 	}
 
+	Object.defineProperty(blob, 'hash', {value: hash});
 	return hash;
 };
 

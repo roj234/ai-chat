@@ -297,11 +297,12 @@ LIMIT ? OFFSET ?`).all(...args, pageSize, offset);
 		if (!deleted) return {error: 'not found'};
 
 		if (!blobDB.prepare('SELECT 1 FROM blob_refs WHERE hash = ? LIMIT 1').get(hashBuf)) {
-			blobDB.prepare('DELETE FROM blobs WHERE hash = ?').run(hashBuf);
-
 			await unlink(getFilePath(hash)).catch(err => {
 				if (err.code !== 'ENOENT') throw err;
 			});
+
+			blobDB.prepare('DELETE FROM blobs WHERE hash = ?').run(hashBuf);
+
 			// 避免残留空目录
 			await rmdir(getStoragePath(hash)).catch(() => {});
 		}

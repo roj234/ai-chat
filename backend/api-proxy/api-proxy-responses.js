@@ -58,7 +58,7 @@ function convertContentPart(content, role) {
 	return content.map((part) => {
 		if (part.type === 'text' && typeof part.text === 'string')
 			return {type: role === 'assistant' ? 'output_text' : 'input_text', text: part.text};
-		if (part.type === 'image_url' && role === 'user')
+		if (part.type === 'image_url' && (role === 'user' || role === 'tool'))
 			return {
 				type: 'input_image',
 				image_url: part.image_url.url,
@@ -73,7 +73,7 @@ function convertContentPart(content, role) {
  * @returns {Array<object>} one or more Responses input items.
  */
 function convertMessage(m) {
-	if (m.role === 'tool') return [{type: 'function_call_output', call_id: m.tool_call_id, output: m.content}];
+	if (m.role === 'tool') return [{type: 'function_call_output', call_id: m.tool_call_id, output: convertContentPart(m.content, m.role)}];
 
 	const content = [];
 
@@ -153,7 +153,7 @@ export function convertResponsesRequest(body) {
 		out.tools = body.tools.map((tool) => {
 			if (!tool.function?.name) throw bad('Only function tools supported');
 			const fn = tool.function;
-			return { type: 'function', ...fn };
+			return { type: 'function', ...fn, strict: fn.strict ?? false, };
 		});
 	}
 
@@ -211,12 +211,10 @@ function convertUsage(usage) {
  * @param {AiChatBackend.RouteContext} ctx
  * @param {AiChatBackend.ModerationHandler} [moderationHandlers]
  * @param {boolean} [isRetry] 内部使用：previous_response_id 失效后的重试标记
+ * @param {{new_cached: string[]}} [firstChunk]
  * @returns {Promise<void>}
  */
-export async function responsesProxyHandler(inBody, target, logPath, ctx, moderationHandlers, isRetry) {
-	/** @type {string[]} */
-	let newCached;
-
+export async function responsesProxyHandler(inBody, target, logPath, ctx, moderationHandlers, isRetry, firstChunk) {
 	const body = isRetry ? inBody : convertResponsesRequest(inBody);
 
 	if (target.store != null) body.store = target.store;
@@ -239,7 +237,7 @@ export async function responsesProxyHandler(inBody, target, logPath, ctx, modera
 	const messages = body.input;
 	let best, bestHash, initBody;
 
-	if (body.store !== false) {
+	if (body.store !== false && !isRetry) {
 		initBody = {...body};
 
 		const checkpoints = sessions.get(sessionKey) ?? new LRUCache(SSE_REF_CACHE_SIZE);
@@ -283,8 +281,7 @@ export async function responsesProxyHandler(inBody, target, logPath, ctx, modera
 	 */
 	const emit = (delta, extra = {}) => {
 		if (!pm.req) {
-			extra.resumable = pm.begin(extra.id, target);
-			if (newCached) ctx.res.write(`data: ${JSON.stringify({new_cached: newCached})}\n\n`);
+			extra.resumable = pm.begin(extra.id, firstChunk);
 		}
 
 		pm.send(JSON.stringify({ choices: [{index: 0, delta}], ...extra }));
@@ -412,7 +409,7 @@ export async function responsesProxyHandler(inBody, target, logPath, ctx, modera
 					const usage = convertUsage(response.usage);
 					const extra = { usage, tool_usage: response.tool_usage, };
 
-					ctx.res.write(`data: ${JSON.stringify({ choices: [{index: 0, finish_reason}], ...extra })}\n\n`);
+					pm.send(JSON.stringify({ choices: [{index: 0, finish_reason}], ...extra }));
 
 					completion.choices[0].finish_reason = finish_reason;
 					Object.assign(completion, extra);
@@ -436,13 +433,13 @@ export async function responsesProxyHandler(inBody, target, logPath, ctx, modera
 	} catch (err) {
 		let {status = 500, [ORIGINAL_ERROR]: message} = err;
 
-		if (!isRetry && (status === 400 || status === 404)) {
+		if (!isRetry && initBody && (status === 400 || status === 404)) {
 			// TODO 我没有官方订阅可以测试这个 LoL
 			if (['previous_response_not_found', 'response_not_found'].includes(message?.error?.code)) {
 				const checkpoints = sessions.get(sessionKey);
 				checkpoints?.delete(bestHash);
 				pm.end(true);
-				return responsesProxyHandler(initBody, target, logPath, ctx, moderationHandlers, true);
+				return responsesProxyHandler(initBody, target, logPath, ctx, moderationHandlers, true, firstChunk);
 			}
 		}
 

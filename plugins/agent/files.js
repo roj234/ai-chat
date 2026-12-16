@@ -1,4 +1,4 @@
-import {parseUnifiedHunk} from "/common/fs-common.js";
+import {parseReadFooter, parseUnifiedHunk} from "/common/fs-common.js";
 import {getToolParameters, prefixTitle, registerToolset, toolset} from "/src/toolset.js";
 import {messages, selectedConversation, updateMessageUI} from "/src/states.js";
 import {$update, debugSymbol, unconscious} from "unconscious";
@@ -82,7 +82,7 @@ const Read = {
 	description: "Read a file by 1-based line `offset`." +
 		" Negative `offset` count from the end." +
 		" Return at most `limit` lines." +
-		"\nSidenotes are separated from content by delimiter '\x03'; everything AFTER '\x03' (like 'totalLines' or 'EOF') is not file content." +
+		"\nContent ends with metadata `[Read: ...]` which is not file content." +
 		"\nExamples:\n" +
 		"\n - Read(offset=-5) for a 10-line file return line 6-10" +
 		"\n - Read(offset=-5, limit=3) for that file return line 6-8",
@@ -104,14 +104,13 @@ const Read = {
 
 		let {path, format, offset = 1} = getToolParameters(ctx, tc);
 
-		let error;
-		const errorPos = content.lastIndexOf('\x03');
-		if (errorPos > 0) {
-			error = content.slice(errorPos+1).trim();
-			content = content.slice(0, errorPos);
+		const footer = parseReadFooter(content);
+		if (footer) {
+			content = footer.content;
+			offset = footer.first || 1;
 		}
 
-		if (format === 'lineNumber') {
+		if (content && format === 'lineNumber') {
 			const off = Number(content.slice(0, content.indexOf('\x1F')));
 			if (isFinite(off)) offset = off;
 			content = content.split('\n').map(s => s.slice(s.indexOf('\x1F')+1)).join('\n');
@@ -119,18 +118,9 @@ const Read = {
 
 		const highlight = <HighlightBox start={offset} code={content} filename={path} />;
 
-		if (error) {
-			let err = '';
-			let lines;
-			let eof;
-			error.split('\n').forEach(line => {
-				if (line === 'EOF') eof = true;
-				else if (line.startsWith("totalLines: ")) lines = parseInt(line.slice(12), 10);
-				else err = line;
-			});
-
-			const title = `总计${lines}行`+(eof?", 已读完":"");
-			highlight.prepend(err ? errorBlock(err, title) : <div className="hunk">{title}</div>);
+		if (footer) {
+			const title = `总计${footer.total}行` + (footer.last === footer.total ? ', 已读完' : '');
+			highlight.prepend(footer.warning ? errorBlock(footer.warning, title) : <div className="hunk">{title}</div>);
 		}
 
 		return highlight;
@@ -233,7 +223,7 @@ const Write = {
 /** @type {AiChat.FunctionTool} */
 const Append = {
 	name: "Append",
-	description: "Append to the end of a file. New file will be created.",
+	description: "Append to file, creating if absent.",
 	script: fileAccess("append"),
 	title: diffTitleRenderer("追加", writeDiffHandler),
 	renderInput: diffContentRenderer(writeDiffHandler),
@@ -245,7 +235,7 @@ const Append = {
 			newline: {
 				type: "boolean",
 				default: true,
-				description: "If true and the file doesn't end with a LF ('\n'), one is inserted before content."
+				description: "Insert missing LF before content."
 			},
 		},
 		required: ["path", "content"]
@@ -267,7 +257,7 @@ const patchDiffHandler = (par) => {
 /** @type {AiChat.FunctionTool} */
 const Patch = {
 	name: "Patch",
-	description: "Apply multiple unified diff hunks atomically to a file. (`@@` numbers are ignored).",
+	description: "Apply multiple unified diff hunks atomically. `@@` line numbers are ignored.",
 	title: diffTitleRenderer("修改", patchDiffHandler),
 	renderInput: diffContentRenderer(patchDiffHandler),
 	script(par, ctx, conv) {
@@ -394,7 +384,7 @@ const Delete = {
 /** @type {AiChat.FunctionTool} */
 const Stat = {
 	name: "Stat",
-	description: "Read path type, lastModified and size (if is file).",
+	description: "Get type, mtime and size.",
 	parallel: true,
 	script: statFile = fileAccess("stat"),
 	title: prefixTitle("读元数据"),
@@ -411,7 +401,7 @@ const Stat = {
 /** @type {AiChat.FunctionTool} */
 const Grep = {
 	name: "Grep",
-	description: `Search for a regex pattern across files.\nResult example:
+	description: `Search files.\nResult example:
 \`\`\`
 a.txt
 5\x1Fcontent
@@ -423,7 +413,7 @@ b.txt
 	parameters: {
 		type: "object",
 		properties: {
-			pattern: { type: "string", description: "JS regular expression pattern with optional flags", example: "(?iu)System" },
+			pattern: { type: "string", description: "JS regex; prefix flags like (?i)foo" },
 			path: { type: "string", default: ".", description: "Directory or file" },
 			glob: { type: "string", default: "**" },
 			context: { type: "number", default: 0, description: "Show lines before and after each match." },
@@ -601,7 +591,7 @@ registerToolset(
 );
 registerToolset(
 	"Files/RunJS",
-	"始终启用 JavaScript 沙箱\n程序化工具调用(PTC)必须用它。\n[激活 PTC 技能](aint-send://请使用 $ptc 调用工具)",
+	"始终启用 JavaScript 沙箱\n程序化工具调用(PTC)必须用它。\n[激活 PTC 技能](<aint-send://请使用 $ptc 调用工具>)",
 	[RunJS],
 	{
 		default: true,

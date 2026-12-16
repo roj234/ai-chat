@@ -2,6 +2,7 @@ import {
 	SYNC_CONFLICT,
 	SYNC_CONVERSATION,
 	SYNC_CONVERSATION_DEL,
+	SYNC_COUNTERS,
 	SYNC_DM,
 	SYNC_DM_QUERY,
 	SYNC_ERROR,
@@ -63,7 +64,7 @@ export const createSyncValidateMiddleware = (DATA_PATH) => /**
  * @typedef {
  *     locked: Map<number, boolean>,
  *     ws: WebSocket,
- *     id: string
+ *     id: number
  * } Client
  */
 
@@ -87,7 +88,7 @@ export function createSyncManager(wss) {
 		/** @type {string} */
 		const userId = req._userId;
 		let perUserState = users.get(userId);
-		if (!perUserState) users.set(userId, perUserState = [clients = new Set(), counters = [0], 0]);
+		if (!perUserState) users.set(userId, perUserState = [clients = new Set(), counters = [0, 0], 0]);
 		else [clients, counters] = perUserState;
 		const clientId = ++perUserState[2];
 
@@ -441,9 +442,7 @@ export function createSyncManager(wss) {
 
 			const [clients, counters] = data;
 
-			if (func[0] === 'k') counters[0]++;
-
-			let msgpackBody, jsonBody;
+			let msgpackBody, jsonBody, sender;
 			for (const client of clients) {
 				if (shouldSend(client)) {
 					let body1;
@@ -454,7 +453,15 @@ export function createSyncManager(wss) {
 					}
 					client.ws.send(body1);
 				}
+
+				if (client.id === clientId) sender = client;
 			}
+
+			if (func[0] === 'k') counters[0]++;
+			else if (func[0] === 'c') counters[1]++;
+			else return;
+
+			if (sender) sender.ws.send(sender.msgpack ? JSON.stringify([SYNC_COUNTERS, counters]) : encodeMsg([SYNC_COUNTERS, counters]));
 		}
 	};
 }

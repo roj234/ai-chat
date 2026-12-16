@@ -29,7 +29,7 @@ export const IndexedDBAccess = (dbName, dbVersion, upgrade_callback) => {
 
 			localDb.onversionchange = () => {
 				localDb.close();
-				alert('Database version changed, please reload page.');
+				alert('数据库已更新，请刷新页面.');
 			};
 			localDb.onclose = () => {db = null;};
 
