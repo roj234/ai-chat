@@ -194,16 +194,13 @@ const HALF = MAX_OUTPUT_LENGTH / 2;
  */
 export const RunJS = {
 	name: "RunJS",
-	description: `Execute a JavaScript module (ESM) in sandbox.
-- ES2023+, top-level await, import, import attributes and dynamic import(), no live bindings.
-- Supports CommonJS-style \`module.exports\`, extension must be \`.cjs\`.
-- Globals without import: Buffer, process, fs, crypto.subtle, CompressionStream, OffscreenCanvas, FontFace.
-- Node.js shim modules: \`fs/promises\`, \`path\`, \`url\`, \`util\`, no require() or sync fs methods.
-- Its fs can access all VFSs, and cwd = workspace root.
-- After the module evaluated, the sandbox detaches — MUST await top-level Promises.
-- It is persistent, module will be cached, and only terminates when uncaught error, timeout or harness reset.
-- Permissions: "unsafe-eval" for eval, wasm and remote import().
-- For Uint8Array, use \`fs.writeFile(path, data, { transfer: true })\` (or appendFile) to transfer the buffer ownership for better performance. The returned promise resolves to a new Uint8Array with the same content; the original buffer becomes invalid.`,
+	description: `Run inline code or script in a persistent ES2023+ ESM sandbox.
+Prefer for computation and cross-VFS file processing.
+Top-level await, .cjs (module.exports only). Modules are cached.
+MUST await async work. Use console.log for output.
+Globals: fs (async, all VFSs, workspace cwd), Buffer, process, crypto.subtle, CompressionStream, OffscreenCanvas, FontFace.
+Node shims: fs/promises, path, url, util. No require() or sync fs.
+unsafe-eval required for eval, WASM and remote imports.`,
 	parameters: {
 		type: "object",
 		properties: {
@@ -211,25 +208,17 @@ export const RunJS = {
 				type: "string",
 				description: "One sentence human-readable summary of why run it."
 			},
-			path: {
-				type: "string",
-				description: "Run an existing JavaScript file."
-			},
-			code: {
-				type: "string",
-				description: "Inline code. Mutually exclusive with `path`.",
-			},
+			scriptPath: { type: "string" },
+			code: { type: "string" },
 			env: {
 				type: "object",
-				description: "\"process.env\", use this to pass data globally, 'CWD' key can also be used.",
+				description: "process.env; CWD sets working directory.",
 				additionalProperties: true
 			},
 			argv: {
 				type: "array",
-				description: "\"process.argv\" (from index 2), use this to pass data so you don't need to edit JS files repeatedly.",
-				items: {
-					type: "string"
-				}
+				description: "process.argv from index 2.",
+				items: { type: "string" }
 			},
 			/*persist: {
 				type: "boolean",
@@ -246,13 +235,13 @@ export const RunJS = {
 				type: "integer",
 				default: 30,
 				maximum: 290,
-				description: "(in seconds)"
+				description: "Seconds."
 			}
 		}
 	},
 	title(tc, ctx) {
 		const args = getToolParameters(ctx, tc);
-		return args.explanation ? "运行脚本: "+args.explanation : (args.path ? '运行 ' + args.path : `运行脚本 (${formatSize(args.code?.length)})`);
+		return args.explanation ? "运行脚本: "+args.explanation : (args.scriptPath ? '运行 ' + args.scriptPath : `运行脚本 (${formatSize(args.code?.length)})`);
 	},
 	renderInput(ctx, box, tc) {
 		let {code, ...rest} = getToolParameters(ctx, tc);
@@ -273,9 +262,9 @@ export const RunJS = {
 		return par.permissions?.length ? "secure" : null;
 	},
 
-	async script({code, path, env, argv, timeout = 30, permissions, persist = true, thread, raw }, response, conv) {
+	async script({code, scriptPath: path, env, argv, timeout = 30, permissions, persist = true, thread, raw }, response, conv) {
 		if (null == code) {
-			if (null == path) throw 'Neither path nor code is specified';
+			if (null == path) throw 'Neither scriptPath nor code is specified';
 			path = normalizePath(path).join('/');
 		}
 
@@ -296,6 +285,8 @@ export const RunJS = {
 			worker.destroy(m);
 			sandboxInstances.delete(thread);
 		};
+
+		let isNewSession;
 
 		if (!worker || !deepEqual(workerPermissions, permissions || [])) {
 			worker?.destroy();
@@ -332,6 +323,7 @@ export const RunJS = {
 					throw e;
 				}
 			};
+			isNewSession = true;
 		}
 
 		// 它的存在不直接告知模型 (PTC)
@@ -490,6 +482,7 @@ export const RunJS = {
 			}
 
 			err = prettyError(e);
+			err += '\n[RunJS: session terminated]';
 			stopWorker();
 		} finally {
 			clearTimeout(hangTimer);
@@ -509,7 +502,7 @@ export const RunJS = {
 			}
 		}
 
-		return (getLog()+err) || '[No console output] (Hint: Have you awaited top-level Promise?)';
+		return (isNewSession ? '[RunJS: started new session]\n' : '') + ((getLog()+err) || '[No output. Use console.log and await async work.]');
 	},
 
 	undo(ctx, conv, tc) {

@@ -66,7 +66,7 @@ let $presetBtns,
 	$tableBody, $tableScroll, $tableHead,
 	$refreshIndicator,
 	$startDate, $endDate, $filterProvider,
-	$filterModel, $filterFinishReason, $autoRefreshBtn,
+	$filterModel, $filterFinishReason,
 	chartCostSubtitle, chartTokenSubtitle, costChart, statAvgDuration,
 	statAvgTTFT, statCachedTokens, statCachedTokensSub, statInputTokens,
 	statInputTokensSub, statOutputTokens, statReasoningTokens, statTotalCost,
@@ -111,7 +111,7 @@ function getFinishBadge(reason) {
 }
 
 // ============ TIME RANGE ============
-const getTimeRange = () => [+new Date($startDate.value), +new Date($endDate.value)];
+const getTimeRange = () => [+new Date($startDate.value), +new Date($endDate.value) + 59999];
 
 const clearActivePresetBtn = () => {
 	$presetBtns.querySelector('.btn-active')?.classList.remove('btn-active');
@@ -291,14 +291,25 @@ const applySort = () => {
 function updateStats() {
 	const logs = filteredLogs;
 	const total = logs.length;
-	const inputTokens = logs.reduce((s, l) => s + (l.input_tokens || 0), 0);
-	const outputTokens = logs.reduce((s, l) => s + (l.output_tokens || 0), 0);
-	const reasoningTokens = logs.reduce((s, l) => s + (l.reasoning_tokens || 0), 0);
-	const cachedTokens = logs.reduce((s, l) => s + (l.cached_tokens || 0), 0);
-	const cacheWriteTokens = logs.reduce((s, l) => s + (l.cache_write_tokens || 0), 0);
-	const totalCost = logs.reduce((s, l) => s + (l.cost || 0), 0);
-	const avgDuration = total > 0 ? logs.reduce((s, l) => s + (l.duration || 0), 0) / total : 0;
-	const avgTTFT = total > 0 ? logs.reduce((s, l) => s + (l.latency || 0), 0) / total : 0;
+
+	let priced = 0;
+	let inputTokens = 0, outputTokens = 0, reasoningTokens = 0, cachedTokens = 0, cacheWriteTokens = 0, totalCost = 0, avgDuration = 0, avgTTFT = 0;
+	for (const b of logs) {
+		inputTokens += b.input_tokens || 0;
+		outputTokens += b.output_tokens || 0;
+		reasoningTokens += b.reasoning_tokens || 0;
+		cachedTokens += b.cached_tokens || 0;
+		cacheWriteTokens += b.cache_write_tokens || 0;
+		avgDuration += b.duration || 0;
+		avgTTFT += b.latency || 0;
+		if (b.cost != null) {
+			priced++;
+			totalCost += b.cost;
+		}
+	}
+
+	avgDuration /= total;
+	avgTTFT /= total;
 	const cacheHitRate = (inputTokens + cachedTokens) > 0 ? cachedTokens / (inputTokens + cachedTokens) * 100 : 0;
 
 	statTotalRequests.textContent = formatNumber(total);
@@ -307,7 +318,7 @@ function updateStats() {
 	statOutputTokens.textContent = formatNumber(outputTokens);
 	statReasoningTokens.textContent = `${formatNumber(reasoningTokens)}`;
 	statTotalCost.textContent = '¥'+totalCost.toFixed(2);
-	statTotalCostSub.textContent = total > 0 ? `每次 ${formatCostTbl(totalCost / total, 'CNY')}` : '';
+	statTotalCostSub.textContent = total > 0 ? `每次 ${formatCostTbl(totalCost / priced, 'CNY')}` : '';
 	statAvgDuration.textContent = formatDuration(avgDuration);
 	statAvgTTFT.textContent = formatDuration(avgTTFT);
 	statCachedTokens.textContent = formatNumber(cachedTokens);
@@ -334,7 +345,7 @@ function getBucketLabel(ts, bucketSize) {
 	const day = d.getDay(); // 0 是周日
 	const diff = (day + 6) % 7; // 距离本周一的天数
 	startOfWeek.setDate(d.getDate() - diff);
-	return `${String(startOfWeek.getMonth()+1).padStart(2,'0')}-${String(startOfWeek.getDate()).padStart(2,'0')} 周`;
+	return `${startOfWeek.getFullYear()}-${String(startOfWeek.getMonth()+1).padStart(2,'0')}-${String(startOfWeek.getDate()).padStart(2,'0')} 周`;
 }
 
 function aggregateLogs(logs) {
@@ -604,7 +615,7 @@ const refreshData = throttledPromiseLast(async (auto) => {
 	$refreshIndicator.innerHTML = '<span style="display:inline-block;width:14px;height:14px;border:2px solid #6b7385;border-top-color:#4d94ff;border-radius:50%;animation:spin 0.6s linear infinite;vertical-align:middle;margin-right:4px;"></span> 加载中...';
 	try {
 		const logs = await fetchLogs();
-		if (auto === true && logs.length && logs.at(-1) === allLogs.at(-1)) {
+		if (auto === true && logs.length === allLogs.length && logs.length && logs[0] === allLogs[0] && logs.at(-1) === allLogs.at(-1)) {
 
 		} else {
 			allLogs = processLogs(logs);
@@ -637,7 +648,7 @@ const createLogViewer = () => {
 			if (focused) {
 				const btn = $presetBtns.querySelector('.btn-active');
 				if (btn) {
-					setPresetRange(btn.dataset.range);
+					setPresetRange(btn.dataset.range, true);
 					refreshData(true);
 				}
 			}
@@ -783,7 +794,7 @@ const createLogViewer = () => {
 
 EVENT_BUS.on(['closeWindow', 'llm-log'], e => {
 	allLogs = filteredLogs = [];
-	cachedLogs = cachedLogs.slice(-1000);
+	cachedLogs = cachedLogs.slice(0,1000);
 });
 
 export const openLogViewer = () => {

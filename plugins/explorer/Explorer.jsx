@@ -15,7 +15,7 @@ import {
 } from "unconscious";
 import {auxMainlyTouch, auxSmallScreen, EVENT_BUS, selectedConversation} from "/src/states.js";
 import {callFileSystemFunc, createFileSystem, FS_SOURCE, vfsIdentity} from "../agent/index.js";
-import {IMAGE_EXT, vfsPreview, vfsPreviewImage} from "./preview.js";
+import {AUDIO_EXT, IMAGE_EXT, vfsPreview, vfsPreviewImage, vfsPreviewMedia, VIDEO_EXT} from "./preview.js";
 import {openMenu, openModal, showToast} from "/src/components/Layer.js";
 import {AS_IS, ONCE_EVENT, ref} from "@roj234/shared";
 import {Icon_search, Icon_warning} from "/src/components/Icons.jsx";
@@ -126,7 +126,7 @@ function openGrepDialog(fs, cwd) {
 			let caseSensitive = false;
 			let useGlob = false;
 
-			const grepResult = $asyncState(async () => {
+			const grepResult = $asyncState(async (_, signal) => {
 				let pattern = patternEl.value;
 				if (!pattern) return false;
 
@@ -140,7 +140,8 @@ function openGrepDialog(fs, cwd) {
 					pattern,
 					maxFiles: 100,
 					maxMatchesPerFile: 50,
-					context: 1
+					context: 1,
+					signal
 				});
 				return grepCard(pattern, content, "", true);
 			}, buttonClick);
@@ -239,7 +240,7 @@ export const createExplorerWidget = (fs, cwd) => {
 	/**
 	 * @type {import("unconscious").ReactivePromise<FileEntry[]>}
 	 */
-	const entries = $asyncState(async path => {
+	const entries = $asyncState(async (path, signal) => {
 		const t = typeof highlightAfterChange === 'string' ? new Set([highlightAfterChange]) : highlightAfterChange;
 		highlightAfterChange = null;
 
@@ -254,6 +255,7 @@ export const createExplorerWidget = (fs, cwd) => {
 			//showDir: q ? false : undefined,
 			showModified: true,
 			showHidden: true,
+			signal
 		}), path, pattern);
 
 		resetSel();
@@ -732,9 +734,14 @@ export const createExplorerWidget = (fs, cwd) => {
 		if (isDirectory(e)) loadDir(e.path);
 		else {
 			if (IMAGE_EXT.test(e.name)) {
-				const images = sorted.filter(e => IMAGE_EXT.test(e.name));
+				const images = sorted.filter(e => !isDirectory(e) && IMAGE_EXT.test(e.name));
 				vfsPreviewImage(images, fs, images.indexOf(e));
 				return;
+			}
+			if (VIDEO_EXT.test(e.name) || AUDIO_EXT.test(e.name)) {
+				const siblings = sorted.filter(item => !isDirectory(item));
+				const medias = siblings.filter(item => VIDEO_EXT.test(item.name) || AUDIO_EXT.test(item.name));
+				return vfsPreviewMedia(fs, medias, medias.indexOf(e), siblings);
 			}
 			vfsPreview(fs, e.path, e.name, edit ? 'y' : 'a', e);
 		}

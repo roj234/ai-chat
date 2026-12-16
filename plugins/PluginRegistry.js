@@ -10,7 +10,7 @@ import "./managers/BlobManager.index.js";
 // 搜索消息
 import "./search.js";
 // 连接测试插件，测试端点是否可用
-import "./testConnection.js";
+import "./testConnection.index.js";
 // 自动补全模型ID
 import "./modelIdCompletion.js";
 // 工具管理器
@@ -59,9 +59,11 @@ import "./time-sense.js";
 // 耗时分析
 import "./statistic/index.js";
 
+// Mermaid 图渲染器
+import "./mermaid.js";
+
 // 内联代码的可选插件
 import {registerConfigSync} from "./configSync.js";
-import {registerMermaidRenderer} from "./mermaid.js";
 import {registerRemoteControl} from "./remoteControl.js";
 
 // 插件注册表
@@ -85,27 +87,10 @@ import {createTab} from "/src/components/SettingDialog.jsx";
  */
 const plugins = [
 	{
-		name: "Mermaid图表",
-		description: `提供Mermaid图渲染能力
-\`\`\`mermaid
-flowchart LR
-    A[需求] --> B[开发] --> C[测试] --> D[上线]
-\`\`\``,
-		defaultEnabled: true,
-		load: registerMermaidRenderer
-	},
-	{
 		name: "缓存保活",
 		description: `如果你在使用沟槽的A畜大语言模型，想要雷霆大思考（人类版）时被5分钟缓存困扰，你可能需要它。\n在【模型】的【基础参数】中配置【缓存保活】选项中配置它，就可以每4分30秒发送一条 max_tokens 为 1 的消息，持续你设定的次数，保证缓存不过期。`,
 		defaultEnabled: true,
 		load: () => import("./kvcache-keepalive.js"),
-	},
-	{
-		name: "被动上下文压缩",
-		description: `通过 \`/compact\` 命令手动压缩上下文
-注意：主动上下文压缩一直可用`,
-		defaultEnabled: true,
-		load: () => import("./context/passive-compaction.js")
 	},
 	{
 		name: "远程控制",
@@ -146,12 +131,7 @@ flowchart LR
 ];
 
 if (DB_MODE !== "local") {
-	plugins.push({
-		name: "配置备份还原",
-		description: "切换数据库服务器时备份当前配置",
-		defaultEnabled: true,
-		load: registerConfigSync
-	});
+	registerConfigSync();
 	plugins.push({
 		name: "私信",
 		description: "与其他用户聊天，使用 `/dm <user>` 打开界面，需要服务器支持",

@@ -22,8 +22,9 @@ export const
 	SYNC_SEND_TO_OWNER = 17,
 
 	SYNC_DM_QUERY = 18,
-	SYNC_DM = 29
+	SYNC_DM = 19,
 
+	SYNC_COUNTERS = 20
 ;
 
 export const PROTOCOL_VERSION = 6;

@@ -1,120 +1,9 @@
 import "./Statistic.css";
 import {getBillingLog, getMessages} from "/src/database.js";
-import {LLM_COST_SCALE} from "/backend/sync.js";
+import {LOG_CACHE} from "/src/states.js";
+import {buildData, fmtDur} from "./analysis.js";
 import {focusWindow, getWindow, openWindow} from "/src/components/Windows.jsx";
 
-
-function buildData(messages, logs) {
-	const firstTime = messages[0]?.time || 0;
-
-	let thinkTimeSum = 0, toolTimeSum = 0, subagentTimeSum = 0, waitingTimeSum = 0;
-	let assistantTurns = 0;
-	let prevEnd = 0;
-
-	const agg = new Map();
-	for (let idx = 0; idx < messages.length; idx++) {
-		const m = messages[idx];
-
-		const thisStart = m.time;
-		if (prevEnd) {
-			const delta = thisStart - prevEnd;
-			// 只统计合理间隔：忽略时间乱序导致的负值和超过1小时的离开
-			if (delta > 0 && delta <= 3600000) waitingTimeSum += delta;
-			prevEnd = 0; // 不计算多条user消息之间吗？
-		}
-
-		if (m.role !== 'assistant') continue;
-		assistantTurns++;
-
-		let thisEnd;
-
-		const dur = m.think?.duration;
-		if (dur > 0) thinkTimeSum += dur;
-
-		const resps = m.tool_responses;
-		const calls = m.tool_calls;
-		if (resps && calls) {
-			for (let i = 0; i < calls.length; i++) {
-				const resp = resps[i];
-				if (!resp) continue;
-				// duration 是可选字段，且可能为负/NaN，统一清洗
-				const duration = resp.duration > 0 ? resp.duration : 0;
-				if (resp.time > 0) thisEnd = resp.time + duration;
-
-				const toolName = calls[i].function.name;
-				const a = agg.get(toolName) || { calls: 0, sumMs: 0 };
-				a.calls++; a.sumMs += duration;
-				agg.set(toolName, a);
-
-				if (toolName === 'CreateAgent') {
-					try {
-						const args = JSON.parse(calls[i].function.arguments || '{}');
-						if (args.async !== true) {
-							subagentTimeSum += duration;
-							continue;
-						}
-					} catch {}
-				}
-				toolTimeSum += duration;
-			}
-		}
-
-		if (!thisEnd) {
-			const bill = logs[idx];
-			if (bill && bill.time > 0) thisEnd = bill.time + (bill.duration > 0 ? bill.duration : 0);
-		}
-
-		// 没有任何耗时信息时，至少保证时间轴不回退，避免 prevEnd 为 undefined/NaN
-		if (!thisEnd || thisEnd < m.time) thisEnd = m.time;
-
-		prevEnd = thisEnd;
-	}
-
-	const totalTime = Math.max(0, prevEnd - firstTime) / 1000;
-	const runningTime = Math.max(0, totalTime - waitingTimeSum / 1000);
-
-	// tokens / cost / cache
-	const bills = logs.filter(Boolean);
-	let inTokens = 0, outTokens = 0, cachedTokens = 0, cost = 0, latMs = 0, latN = 0;
-	const cachePoints = [];
-	for (const b of bills) {
-		if (b.input_tokens != null) {
-			inTokens += b.input_tokens;
-			outTokens += b.output_tokens;
-			cachedTokens += b.cached_tokens || 0;
-			// 不要原地修改 log 对象，否则重复渲染会重复打折
-			if (b.cost) cost += b.currency === 'CNY' ? b.cost * 0.15 : b.cost;
-			const denom = b.input_tokens + (b.cached_tokens || 0);
-			cachePoints.push(denom > 0 ? ((b.cached_tokens || 0) / denom) * 100 : 0);
-		} else {
-			cachePoints.push(0);
-		}
-		if (b.latency > 0) { latMs += b.latency; latN++; }
-	}
-
-	const cacheAvg = cachedTokens ? (cachedTokens / (inTokens + cachedTokens)) * 100 : 0;
-
-	const tools = [...agg.entries()]
-		.map(([tname, { calls, sumMs }]) => ({ name: tname, calls, sumMs }))
-		.sort((a, b) => b.calls - a.calls);
-
-	return {
-		runningTime, totalTime,
-		breakdown: [
-			{ key: 'thinking', label: '推理', sec: thinkTimeSum / 1000 },
-			{ key: 'tool',     label: '工具调用', sec: toolTimeSum / 1000 },
-			{ key: 'subagent', label: '子智能体', sec: subagentTimeSum / 1000 },
-			{ key: 'waiting',  label: '等待',  sec: waitingTimeSum / 1000 },
-		],
-		inTokens, outTokens,
-		cache: { avg: cacheAvg, points: cachePoints },
-		cost: cost / LLM_COST_SCALE,
-		costPerMin: runningTime > 0 ? cost / LLM_COST_SCALE / (runningTime / 60) : 0,
-		avgResponseTime: latN ? latMs / latN : 0,
-		turns: assistantTurns,
-		tools,
-	};
-}
 
 /* ========================================================================
    2) cache 图降采样：每个柱子至少 4px，放不下按桶平均
@@ -133,7 +22,6 @@ function downsample(points, maxBars) {
 /* ========================================================================
    3) 渲染（只算数值，样式在 run-card.css）
    ======================================================================== */
-const fmtDur = (s) => `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, '0')}s`;
 const fmtK = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n));
 const fmtMs = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms.toFixed(0)}ms`);
 
@@ -141,8 +29,11 @@ let maxBars = 80;
 
 async function renderStatistic(conv) {
 	const msgs = await getMessages(conv);
-	const logs = await Promise.all(msgs.map(m => getBillingLog(m.id)));
-	const d =  buildData(msgs, logs);
+	const logs = await Promise.all(msgs.map(m => {
+		if (m.role !== 'assistant') return;
+		return m[LOG_CACHE] ?? m.log ?? (m.id >= 0 ? getBillingLog(m.id) : undefined);
+	}));
+	const d = buildData(msgs, logs);
 
 	d.breakdown = d.breakdown.filter(b => b.sec).sort((a, b) => b.sec - a.sec);
 	const total = d.breakdown.reduce((a, b) => a + b.sec, 0);
@@ -162,7 +53,7 @@ async function renderStatistic(conv) {
 		<section className="section">
 			<h2 className="section-title">耗时
 				<span className={"spacer"}></span>
-				<span title={"墙钟时间"}>共计 {fmtDur(d.totalTime)}</span>
+				<span title={"不含 stop 后用户换轮的间隔"}>运行 {fmtDur(d.runningTime)} · 共计 {fmtDur(d.totalTime)}</span>
 			</h2>
 			<div className="stacked-bar" role="img">{bars}</div>
 			<div className="time-breakdown">{rows}</div>
@@ -181,7 +72,7 @@ async function renderStatistic(conv) {
 					<div className="label">花费</div>
 					<b className="value">${d.cost.toFixed(2)}<small> · ${d.costPerMin.toFixed(2)}/min</small></b></div>
 			</div>
-			{d.cache.points.length && <>
+			{d.cache.points.length > 0 && <>
 				<div className="cache-head">
 					<span className="cache-label">缓存命中 {d.cache.avg.toFixed(2)}%</span>
 					<span className="cache-label">平均延迟 {fmtMs(d.avgResponseTime)}</span>
@@ -199,17 +90,17 @@ async function renderStatistic(conv) {
 			</>}
 		</section>
 
-		{d.tools.length && <section className="section">
-			<h2 className="section-title">工具</h2>
+		{d.tools.length > 0 && <section className="section">
+			<h2 className="section-title">工具（次数 · 累计 · 平均）</h2>
 			{d.tools.map((t) =>
 				<div className="tool-row">
-					<span className="tool-name">{t.name}</span>
+					<span className="tool-name" title={t.name}>{t.name}</span>
 					<div className="tool-track">
-						<div className={`tool-fill${t.sumMs >= 1000 ? ' tool-fill--exec' : ''}`}
+						<div className={`tool-fill${t.sumMs / t.calls >= 1000 ? ' tool-fill--exec' : ''}`}
 							 style={`width:${(t.sumMs / maxTime * 100)}%`}></div>
 					</div>
 					<span className="tool-meta"><span className="calls">{t.calls}</span><span
-						className="avg">{fmtMs(t.sumMs)}</span></span>
+						className="avg">{fmtMs(t.sumMs)} · {fmtMs(t.sumMs / t.calls)}</span></span>
 				</div>)}
 		</section>}
 	</article>;

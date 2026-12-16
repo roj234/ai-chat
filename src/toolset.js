@@ -1,6 +1,5 @@
 import {
 	config,
-	EVENT_BUS,
 	messages,
 	onConversationLoaded,
 	onConversationSwitchOut,
@@ -387,6 +386,28 @@ const NO_PARAMETERS = {
 	properties: {}
 };
 
+const isStrictCompatible = schema => {
+	const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+
+	if (types.includes('object') || schema.properties) {
+		if (schema.additionalProperties !== false) return false;
+
+		const props = schema.properties ?? {};
+		const required = new Set(schema.required ?? []);
+
+		for (const [key, child] of Object.entries(props)) {
+			if (!required.has(key)) return false;
+			if (!isStrictCompatible(child)) return false;
+		}
+	}
+
+	if (schema.items && !isStrictCompatible(schema.items)) return false;
+	if (schema.anyOf && !schema.anyOf.every(isStrictCompatible)) return false;
+
+	return true;
+};
+
+
 /**
  * 注册按需启用的工具
  * @param {string|undefined} name
@@ -430,7 +451,7 @@ export const registerToolset = (name, description, toolDefs, {
 
 		toolInfo[nsName] = {
 			type: "function",
-			function: {name, description, parameters}
+			function: {name, description, parameters/*, strict: parameters.strict ?? isStrictCompatible(parameters)*/ }
 		};
 	}
 
@@ -602,7 +623,7 @@ const getToolUserInteractionLevel = async (conv, name, parameters) => {
 const UNSAFE_TOOL_DENY_MESSAGE = "User doesn't permit this tool use. Nothing changed. STOP and wait for user.";
 export const UNSAFE_TOOL_DENY_MESSAGE_AFK = "AutoDenied: user is not present and cannot permit this tool.";
 
-export const TC_SCHEMA_ERROR = 4, TC_NEED_INTERACTION = 1, TC_ERROR = 2;
+export const TC_SCHEMA_ERROR = 4, TC_NEED_INTERACTION = 1, TC_ERROR = 2, TC_INTERRUPT = 8;
 
 export const BY_PTC = debugSymbol("PTC");
 
@@ -732,10 +753,10 @@ export const runTools = async (response,  conv, forceRerun, allowUnsafe, customR
 				throw deny;
 			}
 
+			if (signal?.aborted) {flags |= TC_INTERRUPT;return;}
+
 			msg.time ??= Date.now();
 			msg[TOOL_IS_RUNNING] = new Promise(r => resolve = r);
-
-			await EVENT_BUS.post(['beforeToolCall', name], parameters, msg, conv);
 
 			let result = fn.script(parameters, msg, conv, name, response);
 			if (result instanceof Promise) {
@@ -790,7 +811,7 @@ export const runTools = async (response,  conv, forceRerun, allowUnsafe, customR
 		let prevName;
 		const waitList = [];
 		for (let i = 0; i < tool_calls.length; i++) {
-			if (signal?.aborted) return -1;
+			if (signal?.aborted) {flags |= TC_INTERRUPT;break;}
 
 			const currName = tool_calls[i].function.name;
 			const parallel = toolScriptRegistry[currName]?.parallel;
@@ -799,7 +820,7 @@ export const runTools = async (response,  conv, forceRerun, allowUnsafe, customR
 					await Promise.all(waitList);
 					waitList.length = 0;
 					prevName = null;
-					if (signal?.aborted) return -1;
+					if (signal?.aborted) {flags |= TC_INTERRUPT;break;}
 				}
 				await callTool(i);
 			} else {
@@ -811,6 +832,7 @@ export const runTools = async (response,  conv, forceRerun, allowUnsafe, customR
 		if (waitList.length) await Promise.all(waitList);
 	}
 
+	if (signal?.aborted) flags |= TC_INTERRUPT;
 	return flags;
 };
 

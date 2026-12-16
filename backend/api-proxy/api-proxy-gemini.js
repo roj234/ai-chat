@@ -151,9 +151,13 @@ export function convertGeminiRequest(body) {
 			if (typeof content === 'string') {
 				response = {output: content};
 			} else {
-				response = {status: 'ok'};
-				parts = [];
-				convertParts(content, parts, role);
+				const blocks = [];
+				convertParts(content, blocks, role);
+				// FunctionResponse.parts accepts media only.
+				const texts = blocks.filter(p => 'text' in p).map(p => p.text);
+				response = texts.length ? {output: texts.join('\n')} : {status: 'ok'};
+				const media = blocks.filter(p => !('text' in p));
+				if (media.length) parts = media;
 			}
 
 			return {
@@ -355,12 +359,11 @@ function upstreamError(err) {
  * @param {AiChatBackend.SSEProxyTarget} target
  * @param {?string} logPath
  * @param {AiChatBackend.RouteContext} ctx
+ * @param {AiChatBackend.ModerationHandler} [moderationHandlers]
+ * @param {{new_cached: string[]}} [firstChunk]
  * @returns {Promise<void>}
  */
-export async function geminiProxyHandler(body, target, logPath, ctx, moderationHandlers) {
-	/** @type {string[]} */
-	let newCached;
-
+export async function geminiProxyHandler(body, target, logPath, ctx, moderationHandlers, firstChunk) {
 	const {stream, model} = body;
 	if (body.stream !== true) throw bad("Non-streaming gemini API is not supported yet");
 	const converted = convertGeminiRequest(body);
@@ -401,8 +404,7 @@ export async function geminiProxyHandler(body, target, logPath, ctx, moderationH
 	 */
 	const emit = (delta, extra = {}) => {
 		if (!pm.req) {
-			extra.resumable = pm.begin(extra.id, target);
-			if (newCached) ctx.res.write(`data: ${JSON.stringify({new_cached: newCached})}\n\n`);
+			extra.resumable = pm.begin(extra.id, firstChunk);
 		}
 
 		pm.send(JSON.stringify({ choices: [{index: 0, delta}], ...extra }));

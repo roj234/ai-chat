@@ -1,3 +1,4 @@
+import {prettyError} from "./pretty-error.ts";
 import {$cleanup, $watch, debugSymbol, unconscious} from "unconscious";
 import {highlightJsonLike} from "../markdown/highlight.js";
 import {webviewDownloadFile} from "/vendor/jsBridge.js";
@@ -10,6 +11,8 @@ import {randomUUID, throwDOMException} from "/common/pure-utils.js";
 import {SHA256} from "unconscious/common/SHA256.js";
 import {AS_IS} from "@roj234/shared";
 import {callPreviewImage} from "./preview-bridge.js";
+
+export {prettyError};
 
 export const getRandomString = (length) => {
 	const view = new Uint8Array(length);
@@ -70,40 +73,6 @@ Blob.prototype.toDataURL = function() {
 		reader.readAsDataURL(self);
 	});
 }
-
-/**
- * @param {Error | string} error
- * @return {string}
- */
-export const prettyError = error => {
-	if (typeof error === "string") return error;
-	if (!(error instanceof Error)) {
-		try {
-			return JSON.stringify(error);
-		} catch {
-			return String(error);
-		}
-	}
-
-	const prefix = (error.name?error.name+": ":"")+(error.message);
-	const stackRegex = /at (.*):(\d+):(\d+)\)$/;
-	const stackTrace = (error.stack||'').slice(prefix.length).split('\n')
-		.map(line => {
-			const match = line.match(stackRegex);
-			if (match) {
-				const fullPath = match[1];
-				const lineNumber = match[2];
-				let func = fullPath.slice(0, fullPath.indexOf(' ', fullPath.startsWith("async")?6:0)+2);
-				// 从路径中提取文件名
-				let fileName = fullPath.slice(fullPath.lastIndexOf('/') + 1);
-				let start = fileName.match(/[?&]t=\d+/);
-				if (start) fileName = fileName.slice(0, start.index);
-				return "\tat "+func+line.slice(0, match.index).trim()+`${fileName}:${lineNumber})`;
-			}
-			return line;
-		});
-	return prefix+"\n"+(stackTrace.join("\n")).trim();
-};
 
 const TIMER = /* #__PURE__ */ Symbol();
 const ANIMATION_TIME = 200;
@@ -235,7 +204,9 @@ export const downloadFile = (blob, ext) => {
 	const filename = blob.name || `${APP_NAME}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`;
 
 	if (IS_ANDROID_BUILD) {
-		webviewDownloadFile(blob, filename);
+		webviewDownloadFile(blob, filename)?.catch(e => {
+			showToast('下载失败：' + prettyError(e), 'error');
+		});
 	} else {
 		const url = typeof blob === 'string' ? blob : blob.toUrl();
 		const a = document.createElement('a');
@@ -358,3 +329,5 @@ export const smartButtonKeyHandler = (el) => {
 
 	return el;
 };
+
+export const dontInline = () => window._ = 0;

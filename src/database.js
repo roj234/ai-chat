@@ -34,7 +34,7 @@ EVENT_BUS.on('convNew', initializeState);
 export const DONE = Promise.resolve();
 
 const databaseError = err => {
-	if (err.name !== 'NetworkError')
+	if (err.name !== 'network_error')
 		showToast("数据库错误!\n"+prettyError(err)+"\n建议导出(备份)当前对话", 'error');
 };
 
@@ -285,9 +285,13 @@ const updateConversation_ = async (conversation, messages, keepTime) => {
 		conversation.id = null;
 		const promise = changed(rest).then(id => {
 			conversation.id = id;
-			if (conversations.indexOf(conversation) < 0)
+			if (!keepTime && conversations.indexOf(conversation) < 0)
 				conversations.unshift(conversation);
+		}, err => {
+			delete conversation.id;
+			throw err;
 		});
+
 		if (isIDB) await promise;
 		// 后端事务会自动提取新增的id，前端不需要处理
 	} else if (null == conversation[DIFF_SNAPSHOT]) {
@@ -335,16 +339,16 @@ const updateConversation_ = async (conversation, messages, keepTime) => {
 			const id = message.id;
 			if (id < 0) continue;
 
-			let diff;
+			let diff, oldSnapshot;
 			if (id) {
-				const snapshot = messagesInDB.get(id);
+				oldSnapshot = messagesInDB.get(id);
 				messagesInDB.delete(id);
 
 				if (!message[M_CLEAN]) {
-					diff = isIDB ? !deepEqual(snapshot, message, DIFF_IGNORE_KEYS) : delta(snapshot, message, DIFF_IGNORE_KEYS);
+					diff = isIDB ? !deepEqual(oldSnapshot, message, DIFF_IGNORE_KEYS) : delta(oldSnapshot, message, DIFF_IGNORE_KEYS);
 				} else {
 					if (import.meta.env.DEV && !notified) {
-						const diff = delta(snapshot, message, DIFF_IGNORE_KEYS);
+						const diff = delta(oldSnapshot, message, DIFF_IGNORE_KEYS);
 						if (undefined !== diff) {
 							showToast(`消息[${i}]缺少 markDirty`, "error");
 							console.error(diff);
@@ -354,7 +358,7 @@ const updateConversation_ = async (conversation, messages, keepTime) => {
 				}
 				if (!diff) {
 					message[M_CLEAN] = true;
-					messagesInMemory.set(id, snapshot);
+					messagesInMemory.set(id, oldSnapshot);
 					continue;
 				}
 			} else {
@@ -386,14 +390,18 @@ const updateConversation_ = async (conversation, messages, keepTime) => {
 				// 回滚
 				delete message[M_CLEAN];
 				if (message.id === VID_DATABASE_PROMISE) delete message.id;
-
+				else if (oldSnapshot !== undefined) messages[M_DIFF_SNAPSHOT].set(id, oldSnapshot);
 				throw err;
 			}));
 		}
 
 		if (messagesInDB.size) {
 			if (!keepTime) conversation.time = Date.now();
-			messagesInDB.forEach((value, id) => promises.push(db.deleteMessage(id/*, conversation*/)));
+			messagesInDB.forEach((value, id) => promises.push(db.deleteMessage(id/*, conversation*/).catch(err => {
+				// 回滚
+				messages[M_DIFF_SNAPSHOT].set(id, value);
+				throw err;
+			})));
 		}
 
 		messages[M_DIFF_SNAPSHOT] = messagesInMemory;

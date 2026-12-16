@@ -45,6 +45,20 @@ export function parseUnifiedHunk(text) {
 	}));
 }
 
+const FOOTER_RE = /\n\[Read: (?:lines (\d+)-(\d+)|0 lines) of (\d+)(?:; (.+))?]$/g;
+
+// Parse only the final tool-generated suffix, never a marker inside the file.
+export function parseReadFooter(output) {
+	const pos = output.lastIndexOf('\x03');
+	if (pos < 0) return;
+
+	FOOTER_RE.lastIndex = pos + 1;
+	const match = FOOTER_RE.exec(output);
+	if (!match) return;
+
+	return {content: output.slice(0, pos), first: Number(match[1] || 0), last: Number(match[2] || 0), total: Number(match[3]), warning: match[4]};
+}
+
 export const GREP_MAX_COLUMNS = 180;
 const BINARY_EXT = /\.(?:dll|exe|so|jpe?g|png|bmp|gif|mp4|mov|m4v|fla|flv|mp3|ogg|flac|wav|zip|7z|rar|gz|zstd?|img|iso|wim|esd|xlsx?|docx?|pptx?|epub)$/i;
 
@@ -188,25 +202,21 @@ export function createTextFileEditHelper(fs) {
 		};
 	};
 
-	const read = async ({ path, offset, limit, maxChars = 50000, format = 'raw', noTruncate, noWarn }, ctx) => {
-		let needWarning;
-
+	const read = async ({ path, offset, limit, maxChars = 50000, format = 'raw', noTruncate }, ctx) => {
 		const lines = await readLines(path, ctx);
-
 		const lineCount = lines.length;
+		if (offset === 0) throw new Error("Offset must be non-zero");
 
-		let first = offset != null ? offset - 1 : 0;
-		if (first < 0) {
-			if (first === -1) throw new Error("Offset must be non-zero");
-			const pos = first + lineCount + 1;
-			if (pos >= 0) { first = pos; }
-			else { first = 0; needWarning = 'offset'; }
-		} else {
-			if (first >= lineCount) return ("\x02\x03\nOFFSET_TOO_LARGE: Only "+lineCount+" lines");
-		}
+		const first = offset < 0 ? Math.max(0, lineCount + offset) : (offset ?? 1) - 1;
+		const last = limit == null ? lineCount : Math.min(first + limit, lineCount);
+		const respLines = [];
 
-		let last  = limit != null ? first + limit : lineCount;
-		if (last > lineCount) { last = lineCount; needWarning = 'limit'; }
+		const result = (warning = '') => {
+			const range = respLines.length ? `lines ${first + 1}-${first + respLines.length}` : '0 lines';
+			return respLines.join('\n') + `\x03\n[Read: ${range} of ${lineCount}${warning ? '; ' + warning : ''}]`;
+		};
+
+		if (first >= lineCount) return result(`offset ${offset} out of range`);
 
 		if (format === 'frontmatter') {
 			let end;
@@ -215,14 +225,10 @@ export function createTextFileEditHelper(fs) {
 
 		if (noTruncate) return lines.slice(first, last).join('\n');
 
-		let truncated = 0;
-		const respLines = [];
-
 		for (let i = first; i < last; i++) {
 			const line = lines[i];
 			if (maxChars < line.length) {
-				truncated = `${last - i} lines before line#${i + 1} (length: ${line.length})`;
-				break;
+				return result(`truncated by maxChars at line ${i + 1} (${line.length} chars)`);
 			}
 			maxChars -= line.length;
 
@@ -234,15 +240,7 @@ export function createTextFileEditHelper(fs) {
 			respLines.push(text);
 		}
 
-		let content = respLines.join('\n') + '\x03';
-		if (truncated || needWarning) {
-			if (truncated) content += `TRUNCATED(maxChars): Only ${respLines.length} of ${last - first} lines shown.\n`;
-			if (!noWarn && needWarning) content += `EOF: Only ${last - first} lines available.\n`;
-		} else if (last === lineCount) {
-			content += 'EOF\n';
-		}
-		content += `totalLines: ${lineCount}`;
-		return content;
+		return result();
 	};
 
 	const patch = async ({path, changes}, ctx) => {

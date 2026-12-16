@@ -51,15 +51,14 @@ EVENT_BUS.on('resolveUrl', async (path, _, fs) => {
 
 EVENT_BUS.on(['mdURI', 'aint-fs'], (uri, _, a) => {
 	const path = uri.slice(10);
-	a.onclick = ev => {
+	a.onclick = async ev => {
 		const definition = unconscious(selectedConversation)?.mnt?.[path] ?? {
 			fs_builtin: true,
 			fs_base: path,
 			fs_name: path,
 		};
-		createFileSystem(definition).then(fs => {
-			EVENT_BUS.post(['viewFile'], '', null, fs);
-		})
+		const fs = await createFileSystem(definition);
+		EVENT_BUS.post(['viewFile'], '', null, fs);
 	};
 	a.style.cursor = 'pointer';
 	return true;

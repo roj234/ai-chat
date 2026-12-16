@@ -116,8 +116,11 @@ export const createRemoteFileSystem = (baseUrl, pat, fileBase, cap) =>
 			if (body) headers['Content-Type'] = 'application/octet-stream';
 			else parameters = null;
 		} else if (parameters) {
+			if ((signal = parameters.signal))
+				delete parameters.signal;
+
 			body = JSON.stringify(parameters);
-			if (body === '{}') body = parameters = null;
+			if (body === '{}' && (func === 'env' || func === 'terminal')) body = parameters = null;
 			else headers['Content-Type'] = 'application/json';
 		}
 

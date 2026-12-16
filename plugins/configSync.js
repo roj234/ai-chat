@@ -1,75 +1,65 @@
-import {$derived, $watch, unconscious} from "unconscious";
-import {config, conversations} from "/src/states.js";
+import {$derived, $store, $watch, unconscious} from "unconscious";
+import {config} from "/src/states.js";
 import {getKV, setKV} from "/src/database.js";
 import {DI_settings, onLoad} from "/src/hooks.js";
-import {showToast} from "../src/components/Layer.js";
-import {AsyncButton} from "/src/components/AsyncButton.jsx";
-import {GLOBAL_SETTINGS, PRIVATE_CONFIG_KEY} from "/src/settings.js";
 import {deepEqual} from "@roj234/shared/objects";
-
-
-const saveConfig = () => {
-	const copyConfig = {...unconscious(config)};
-	PRIVATE_CONFIG_KEY.forEach(key => delete copyConfig[key]);
-	return setKV("config", copyConfig);
-};
-
-const loadConfig = (db_servers, db_pat) => getKV("config").catch((err) => {
-	if (err.status === 401) return 0;
-}).then(newCfg => {
-	if (!newCfg) {
-		if (newCfg === 0) return;
-
-		showToast("未能拉取配置\n可能之前未保存过\n正在使用切换前的配置", 'error');
-		delete config._new;
-		return;
-	}
-
-	const oldCfg = unconscious(config);
-	PRIVATE_CONFIG_KEY.forEach(key => newCfg[key] = oldCfg[key]);
-	newCfg.db_servers = db_servers;
-	newCfg.db_pat = db_pat;
-	delete newCfg._new;
-
-	config.value = newCfg;
-	DI_settings.sync();
-});
-
-GLOBAL_SETTINGS.push(
-	{
-		type: "element",
-		_tab: ["general", "data"],
-		_order: -1,
-		name: "本地配置",
-		element: <div className={"choice-scroll"}>
-			<AsyncButton onClick={() => {
-				let {db_servers, db_pat} = config;
-				return loadConfig(db_servers, db_pat);
-			}}>恢复</AsyncButton>
-			<AsyncButton onClick={saveConfig}>备份</AsyncButton>
-		</div>
-	},
-);
+import {cloneNamed} from "/src/utils/utils.js";
+import {GLOBAL_SETTINGS} from "/src/settings.js";
+import {AS_IS} from "@roj234/shared";
 
 export const registerConfigSync = () => {
 	let servers = [...(config.db_servers || [])];
-	let {db_pat, _new: isNew} = config;
 
 	onLoad(() => {
-		if (isNew) loadConfig(servers, db_pat);
+		const DB_CONFIG_KEY = GLOBAL_SETTINGS.filter(s => s._db).map(s => s.id);
 
+		let snapshot = cloneNamed(config, DB_CONFIG_KEY);
+		const kvStore = {
+			setItem: (key, value) => setKV('config', snapshot = value),
+			getItem: () => snapshot,
+			removeItem: () => setKV('config')
+		};
+		const myStore = $store("cs:config", undefined, {
+			ser: AS_IS,
+			deser: AS_IS,
+			persist: kvStore
+		})
+
+		getKV("config").catch((err) => {
+			if (err.status === 401) return 0;
+		}).then(newCfg => {
+			if (!newCfg) {
+				if (newCfg === 0) return;
+				delete config._new;
+				return;
+			}
+
+			const oldCfg = unconscious(config);
+			for (const key of DB_CONFIG_KEY) delete oldCfg[key];
+			Object.assign(oldCfg, newCfg);
+			if (oldCfg._new) delete config._new;
+			DI_settings.sync();
+
+			myStore.value = newCfg;
+		});
+
+		$watch(config, () => {
+			for (const key of DB_CONFIG_KEY) {
+				if (!deepEqual(snapshot[key], config[key])) {
+					myStore.value = cloneNamed(config, DB_CONFIG_KEY);
+					return;
+				}
+			}
+		}, false);
+
+		// 切数据库服务时自动刷新页面
 		$watch($derived(config.db_servers), () => {
 			const b = config.db_servers;
 			if (deepEqual(servers, b)) return;
 			servers = [...b];
 
-			// 对话尚未加载完成时不处理（多为启动阶段的配置恢复）
-			if (!unconscious(conversations)) return;
-
-			saveConfig().then(() => {
-				config._new = true;
-				location.reload();
-			})
+			config._new = true;
+			location.reload();
 		}, false);
 	});
 }

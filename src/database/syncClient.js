@@ -11,7 +11,7 @@ import {
 	updateConversationUI,
 	updateMessageUI
 } from "../states.js";
-import {decodeObjects, serializeJSON} from "../utils/serialization.js";
+import {decodeObjects, serializeJSON, serializeMsgpack} from "../utils/serialization.js";
 import {showToast} from "../components/Layer.js";
 import {$computed, $state, $update, ONCE_EVENT, unconscious} from "unconscious";
 import {DI, DID_RMI, DID_TITLE_POSITION, onLoad} from "../hooks.js";
@@ -20,6 +20,7 @@ import {
 	SYNC_CONFLICT,
 	SYNC_CONVERSATION,
 	SYNC_CONVERSATION_DEL,
+	SYNC_COUNTERS,
 	SYNC_DM,
 	SYNC_DM_QUERY,
 	SYNC_ERROR,
@@ -43,12 +44,12 @@ import {
 	listConversations,
 	setConversationTitle
 } from "../database.js";
-import {deepEqual, patch} from "@roj234/shared/objects";
+import {patch} from "@roj234/shared/objects";
 import {decodeMsg} from "@roj234/msgpack";
 import {msgpack_schema} from "/common/wire-compression-schema.js";
 import {highlightJsonLike} from "../markdown/highlight.js";
 import {prettyError} from "../utils/utils.js";
-import {_copyConversationData, initialize, serializeMsgpack, serverAcceptMsgpack} from "./remoteDB.js";
+import {_copyConversationData, clearKvsCache, initialize, serverAcceptMsgpack} from "./remoteDB.js";
 import {enableBranches} from "../utils/BranchManager.js";
 import {conversationLock, lockConversation, unlockConversation} from "../conversation-lock.js";
 
@@ -62,7 +63,7 @@ let lockedToastOwner;
 let ws;
 
 let pendingEvents = [];
-let clientCounts;
+let kvVersion, convVersion;
 
 /**
  *
@@ -130,8 +131,13 @@ const checkConcurrentModification = conv => {
 	}
 };
 
+let _conversationListPrefetch;
+
 export const initSync = (address) => new Promise((resolve, reject) => {
 	const RMI = DI[DID_RMI];
+
+	const _pf = _conversationListPrefetch;
+	_conversationListPrefetch = null;
 
 	ws = new WebSocket(address);
 	let closeToast;
@@ -174,18 +180,15 @@ export const initSync = (address) => new Promise((resolve, reject) => {
 		const handler = () => {
 			btn.disabled = true;
 			btn.textContent = '连接中';
-			Promise.all([listConversations(lastTimestamp), initialize()]).then(([arr]) => {
-				conversations.value = arr;
-				const id = selectedConversation.id;
-				if (id != null) {
-					const conv = arr.find(item => item.id === id);
-					if (!conv) resetConversation(); // deleted
-					else switchToConversation(conv);
-				}
-				closeToast();
+			// 乐观预取
+			Promise.all([_conversationListPrefetch = listConversations(lastTimestamp).then((arr) => {
+				// 只要服务器返回了就更新，缓解 :219 的问题
+				convVersion = -1;
+				return arr;
 			}, err => {
-				if (err.status !== 304) html.value = highlightJsonLike(prettyError(err));
-				else closeToast();
+				if (err.status !== 304) throw err;
+			}), initialize(1/* 重新探测服务器地址，适配 Wifi 切流量 */)]).then(closeToast, err => {
+				html.value = highlightJsonLike(prettyError(err));
 			}).finally(() => {
 				btn.disabled = false;
 				btn.textContent = '重连';
@@ -211,12 +214,33 @@ export const initSync = (address) => new Promise((resolve, reject) => {
 			case SYNC_ERROR: serverError = data; break;
 			// 状态更新
 			case SYNC_INIT: {
-				let clients, locked, serverCounts;
-				[clients, locked, clientId, serverCounts] = data;
+				let clients, locked, serverVersions;
+				[clients, locked, clientId, serverVersions] = data;
 
-				if (clientCounts && !deepEqual(clientCounts, serverCounts))
-					location.reload();
-				clientCounts = serverCounts;
+				// 注意：最后一个客户端断开后，计数器就丢失了。
+				// 其实这里要处理……算了不知道怎么处理，暂时不处理这种情况
+
+				if (kvVersion != null && kvVersion !== serverVersions[0]) {
+					clearKvsCache();
+					showToast(<span className="row">
+						<span>断线期间漏掉了KV更新。考虑刷新页面。</span>
+						<button className="btn primary" onClick={() => location.reload()}>刷新页面</button>
+					</span>, 'error', 0);
+				}
+				if (convVersion != null && convVersion !== serverVersions[1]) {
+					conversations.value = (await _pf) ?? (await listConversations().catch(reject));
+					const id = selectedConversation.id;
+					if (id != null) {
+						selectedConversation.value = null;
+
+						const conv = findConversation(id);
+						if (!conv) resetConversation(); // deleted
+						else switchToConversation(conv);
+					}
+				}
+
+				kvVersion = serverVersions[0];
+				convVersion = serverVersions[1];
 
 				const set = new Set(locked);
 				unconscious(conversations).forEach(item => item[LOCKED] = set.has(item.id));
@@ -306,6 +330,8 @@ export const initSync = (address) => new Promise((resolve, reject) => {
 			// 对话状态更新
 			case SYNC_CONVERSATION:
 			case SYNC_CONVERSATION_DEL: {
+				convVersion++;
+
 				const convId = data.id;
 				const index = conversations.findIndex(item => item.id === convId);
 				let conv = conversations[index], moved;
@@ -376,16 +402,21 @@ export const initSync = (address) => new Promise((resolve, reject) => {
 			}
 			break;
 			case SYNC_KV: {
-				clientCounts[0]++;
+				kvVersion++;
 				const [key, value] = data;
 				EVENT_BUS.post(['kv', key], value);
 			}
 			break;
 			case SYNC_KVS:
 			case SYNC_KVS_DEL: {
-				clientCounts[0]++;
+				kvVersion++;
 				const [kvsType, name, meta] = data;
 				EVENT_BUS.post(['kvs', kvsType, type === SYNC_KVS ? 'set': 'del'], name, meta);
+			}
+			break;
+			case SYNC_COUNTERS: {
+				kvVersion = data[0];
+				convVersion = data[1];
 			}
 			break;
 		}

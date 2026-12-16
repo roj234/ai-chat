@@ -27,7 +27,7 @@ import {
 	updateMessageUI,
 	VID_ASSISTANT_GENERATING
 } from "./states.js";
-import {getAvailableTools, runTools, TC_ERROR, TC_NEED_INTERACTION, TC_SCHEMA_ERROR} from "./toolset.js";
+import {getAvailableTools, runTools, TC_ERROR, TC_INTERRUPT, TC_NEED_INTERACTION, TC_SCHEMA_ERROR} from "./toolset.js";
 import {
 	$stampLock,
 	$state,
@@ -448,7 +448,8 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 			}
 
 			if (flags) {
-				if ((flags&TC_NEED_INTERACTION) || (cfg.pausePolicy === PP_INTERACTIVE && (flags&TC_ERROR))) {
+				if (flags&TC_INTERRUPT) loopEndReason = 'interrupt';
+				else if ((flags&TC_NEED_INTERACTION) || (cfg.pausePolicy === PP_INTERACTIVE && (flags&TC_ERROR))) {
 					if (!assistantMessage.tool_calls.some(s => s.function.name === 'Wait')) {
 						notifyUser(conversation, "请回答问题 (需要用户交互)", true);
 						loopEndReason = 'pause';
@@ -1057,12 +1058,12 @@ async function sendCompletionRequest(
 							}
 							thinkingPrefill = false;
 						}
-
-						thinkState.content += reasoning_text;
 					} else {
 						console.warn("未预料的思考块", thinkState, reasoning_text);
-						thinkState.content += reasoning_text;
 					}
+
+					if (reasoning_format === 'rd') thinkState.content = reasoning_text;
+					else thinkState.content += reasoning_text;
 				}
 			} else if (isReactive(thinkState)) {
 				if (manualCoTCloseTag) {
@@ -1260,7 +1261,7 @@ async function buildCompletionPayload(
 	const maybeToolMessage = messages.findLast(s => s.role === 'assistant');
 	if (maybeToolMessage?.tool_calls) {
 		const flags = await runTools(maybeToolMessage, conversation, true);
-		if (flags === -1) throw ('取消工具调用');
+		if (flags&TC_INTERRUPT) throw ('取消工具调用');
 	}
 
 	/**
@@ -1526,8 +1527,7 @@ async function buildCompletionPayload(
 			body.top_logprobs = 5;
 		}
 
-		if (!context.antiSlop)
-			context.antiSlop = createAntiSlopSampler(body.top_p ?? 1, body.min_p ?? 0, config.antiSlop, context);
+		context.antiSlop ??= createAntiSlopSampler(body.top_p ?? 1, body.min_p ?? 0, config.antiSlop, context);
 	}
 
 	if (isLlamaCppBackend) {
@@ -1652,6 +1652,8 @@ const extractUsageMetrics = (json, log) => {
 
 	if (provider && log.provider.indexOf('/') < 0) log.provider += "/"+provider;
 
+	let tokens;
+
 	if (usage) {
 		let {
 			prompt_tokens, prompt_tokens_details,
@@ -1674,7 +1676,7 @@ const extractUsageMetrics = (json, log) => {
 			log.currency = "USD";
 		}
 
-		return total_tokens;
+		tokens = total_tokens;
 	}
 
 	if (timings) {
@@ -1686,8 +1688,10 @@ const extractUsageMetrics = (json, log) => {
 		log.cached_tokens = cache_n;
 		log.tps = predicted_per_second;
 
-		return prompt_n+predicted_n+cache_n;
+		tokens = prompt_n+predicted_n+cache_n;
 	}
+
+	return tokens;
 };
 
 /**

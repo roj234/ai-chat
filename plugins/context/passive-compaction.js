@@ -1,11 +1,13 @@
-import {messages, selectedConversation, updateMessageIf, VID_FAKE_LAST_USER} from "/src/states.js";
+import {messages, updateMessageIf, VID_FAKE_LAST_USER} from "/src/states.js";
 import {updateConversation} from "/src/database.js";
 import {enableBranches} from "/src/utils/BranchManager.js";
-import {$stampLock, unconscious} from "unconscious";
+import {$stampLock} from "unconscious";
 import {agentLoop} from "/src/api-request.js";
-import {COMMAND_REGISTRY} from "/src/commands.js";
 import {USER_PROMPT, USER_PROMPT_ROLE} from "../pluginApi.js";
-import {openModal} from "../../src/components/Layer.js";
+import {openModal} from "/src/components/Layer.js";
+import {dontInline} from "/src/utils/utils.js";
+
+dontInline();
 
 const prompt = `Pause the current task and write a structured Markdown handoff for the assistant that will resume it. Assume the handoff will be its only conversation history.
 
@@ -41,62 +43,62 @@ Begin with the first concrete action the next assistant can take. List outstandi
 
 When space is limited, prioritize the latest user request, active constraints, verified state, and the next action. Summarize repeated attempts once.`;
 
-COMMAND_REGISTRY['compact'] = [
-	async () => {
-		const conv = unconscious(selectedConversation);
-		const bm = enableBranches(conv);
-		const lock = $stampLock(messages, bm);
+/**
+ * @param {AiChat.Conversation} conv
+ * @return {Promise<void>}
+ */
+export const manualCompaction = async conv => {
+	const bm = enableBranches(conv);
+	const lock = $stampLock(messages, bm);
 
-		const fakeLastUser = {
-			id: VID_FAKE_LAST_USER,
-			role: USER_PROMPT_ROLE,
-			content: "正在总结上下文……",
-			[USER_PROMPT]: prompt.replace("{{language}}", navigator.language || "user's established conversation language, inferred from their own messages")
-		};
-		lock.push(fakeLastUser);
+	const fakeLastUser = {
+		id: VID_FAKE_LAST_USER,
+		role: USER_PROMPT_ROLE,
+		content: "正在总结上下文……",
+		[USER_PROMPT]: prompt.replace("{{language}}", navigator.language || "user's established conversation language, inferred from their own messages")
+	};
+	lock.push(fakeLastUser);
 
-		const [finishReason, assistantMessage] = await agentLoop(conv, lock, null, { noTool: true, usage: 'compact', capture: true });
+	const [finishReason, assistantMessage] = await agentLoop(conv, lock, null, { noTool: true, usage: 'compact', capture: true });
 
-		const rawMessages = bm.raw;
-		const pos = rawMessages.lastIndexOf(fakeLastUser);
-		if (pos >= 0) {
-			rawMessages.splice(pos, 1);
-			bm.setLeaf(rawMessages.at(-1));
-		}
+	const rawMessages = bm.raw;
+	const pos = rawMessages.lastIndexOf(fakeLastUser);
+	if (pos >= 0) {
+		rawMessages.splice(pos, 1);
+		bm.setLeaf(rawMessages.at(-1));
+	}
 
-		if (finishReason === 'stop' && assistantMessage.content.trim().startsWith("# Task Handoff")) {
-			openModal({
-				title: "如何处理历史？",
-				message: "【删除】过去的对话记录或【折叠】它们。",
-				confirmMessage: "删除",
-				accent: "danger",
-				onConfirm() {
-					bm.splice(0, bm.length, {
-						role: 'user',
-						label: '上下文总结',
-						time: Date.now(),
-						content: `<system-remainder type='compact-summary'>
+	if (finishReason === 'stop' && assistantMessage.content.trim().startsWith("# Task Handoff")) {
+		openModal({
+			title: "如何处理历史？",
+			message: "【删除】过去的对话记录或【折叠】它们。",
+			confirmMessage: "删除",
+			accent: "danger",
+			onConfirm() {
+				bm.splice(0, bm.length, {
+					role: 'user',
+					label: '上下文总结',
+					time: Date.now(),
+					content: `<system-remainder type='compact-summary'>
 ${assistantMessage.content}
 </system-remainder>`
-					});
-				},
-				cancelMessage: "折叠",
-				onCancel() {
-					bm.fold(0, bm.length-1, {
-						time: Date.now(),
-						content: assistantMessage.content,
-					});
-				}
-			})
-		} else {
-			assistantMessage.error ||= '总结失败: 格式非法';
-			bm.push(assistantMessage);
-		}
+				});
+			},
+			cancelMessage: "折叠",
+			onCancel() {
+				bm.fold(0, bm.length-1, {
+					time: Date.now(),
+					content: assistantMessage.content,
+				});
+			}
+		})
+	} else {
+		assistantMessage.error ||= '总结失败: 格式非法';
+		bm.push(assistantMessage);
+	}
 
-		lock[0] = lock[0];
-		bm.setLeaf(rawMessages.at(-1));
-		await updateConversation(conv, bm);
-		updateMessageIf(conv);
-	},
-	'总结当前对话'
-];
+	lock[0] = lock[0];
+	bm.setLeaf(rawMessages.at(-1));
+	await updateConversation(conv, bm);
+	updateMessageIf(conv);
+}

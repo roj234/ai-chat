@@ -26,8 +26,6 @@ self.addEventListener('activate', (event) => {
 	event.waitUntil(Promise.all([
 		self.clients.claim(),
 		caches.delete(CACHE_NAME_ASSETS),
-		// FIXME 过完2026年就删
-		initBlobCache(),
 	]));
 });
 
@@ -134,12 +132,35 @@ const handleVfsRequest = async (request, event) => {
 		const root = params[1];
 		if (root) url.searchParams.set('root', root);
 
-		// real server
-		const upstream = await fetch(url, {
+		const media = request.destination === 'video' || request.destination === 'audio';
+		const options = {
 			headers,
-			cache: 'no-cache',
+			signal: request.signal,
+			cache: media ? 'no-store' : 'no-cache',
 			referrerPolicy: "no-referrer"
-		});
+		};
+
+		// 播放器常用 bytes=0- 探测。限制单次预读，让播放器按需续取。
+		const range = media && /^bytes=(\d+)-$/.exec(headers.get('range'));
+		let upstream;
+		if (range) {
+			const start = Number(range[1]);
+			const end = start + (10 << 20) - 1;
+			const bounded = new Headers(headers);
+			bounded.set('Range', `bytes=${start}-${end}`);
+			upstream = await fetch(url, {...options, headers: bounded});
+
+			// readRaw 对超出 EOF 的 end 返回 416，而不是自动截断。
+			if (upstream.status === 416) {
+				const size = /^bytes \*\/(\d+)$/.exec(upstream.headers.get('Content-Range'));
+				if (size && start < Number(size[1]) && end >= Number(size[1])) {
+					await upstream.body?.cancel();
+					upstream = await fetch(url, options);
+				}
+			}
+		} else {
+			upstream = await fetch(url, options);
+		}
 		return new Response(upstream.body, upstream);
 	} else {
 		const paths = parts.map(decodeURIComponent);
@@ -207,17 +228,29 @@ const handleVfsRequest = async (request, event) => {
 
 /** 默认容量 = 最大容量, 500 MB */
 let CACHE_CAPACITY = 500<<20;
-const SUMSIZE = '_sumSize_';
+const SUMSIZE = '#SUM';
 
 /**
  * @type {Promise<IDBDatabase>}
  */
 const db = new Promise((resolve, reject) => {
-	const req = indexedDB.open(APP_NAME+':sw', 1);
+	const req = indexedDB.open(APP_NAME+':sw', 2);
 	req.onupgradeneeded = (event) => {
 		const db = event.target.result;
-		const caches = db.createObjectStore('caches', { keyPath: 'url' });
-		caches.createIndex('time', 'time');
+		const tx = event.target.transaction;
+
+		let caches;
+
+		// FIXME 过完2026年就删
+		if (event.oldVersion === 1) {
+			caches = tx.objectStore('caches');
+			caches.clear();
+			caches.delete('blob-cache-v1');
+		} else {
+			caches = db.createObjectStore('caches', { keyPath: 'url' });
+			caches.createIndex('time', 'time');
+		}
+
 		caches.put({ url: SUMSIZE, size: 0 });
 	};
 	req.onsuccess = (event) => resolve(event.target.result);
@@ -226,24 +259,6 @@ const db = new Promise((resolve, reject) => {
 
 // 每次构建更新，触发activate事件
 db[APP_VERSION+"/"+BUILD_NUMBER];
-
-// 仅首次切换缓存版本时清空旧 URL 索引和容量统计。版本标记不参与 time 索引。
-async function initBlobCache() {
-	await caches.delete('blob-cache-v1');
-	const tx = (await db).transaction('caches', 'readwrite');
-	const store = tx.objectStore('caches');
-	const req = store.get(CACHE_NAME);
-	req.onsuccess = () => {
-		if (req.result) return;
-		store.clear();
-		store.put({ url: CACHE_NAME });
-		store.put({ url: SUMSIZE, size: 0 });
-	};
-	return new Promise((resolve, reject) => {
-		tx.oncomplete = resolve;
-		tx.onabort = () => reject(tx.error);
-	});
-}
 
 // ===== 首页离线回退 =====
 

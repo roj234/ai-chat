@@ -397,7 +397,7 @@ const mountTaskbar = () => {
 	appendChild(body, container);
 
 	body.addEventListener('pointerdown', ({target}) => {
-		if (target.isConnected && focusedWindow && !target.closest('.MDI,.taskbar')) {
+		if (target.isConnected && focusedWindow && !target.closest('.MDI,.taskbar,.menu')) {
 			focusedWindow.onFocus?.(false);
 			focusedWindow = null;
 			$update(windowList);

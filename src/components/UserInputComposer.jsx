@@ -9,6 +9,7 @@ import {
 	inputText,
 	lastScrollDirectionIsUp,
 	messages,
+	runningConversations,
 	selectedConversation
 } from "../states.js";
 import {submitUserChatMessage} from "../api-request.js";
@@ -18,7 +19,7 @@ import {bind, scrollMessagesToBottom} from "../utils/utils.js";
 import {$derived, $state, $update, $watch, unconscious} from "unconscious";
 import {handleCommand} from "../commands.js";
 import {openModal} from "./Layer.js";
-import {getBlob} from "../database.js";
+import {getBlob, getMessages} from "../database.js";
 import {webviewUploadImage} from "/vendor/jsBridge.js";
 import {openRecorder} from "/plugins/voiceInput/Recorder.jsx";
 import {resolvePreset} from "../presets.js";
@@ -251,12 +252,11 @@ export const createUserInputComposer = (scroller) => {
 	async function submitInput(event, forceInject) {
 		if (await handleCommand(inputText, userInput)) return;
 
-		const conv = unconscious(selectedConversation);
-		if (conv && !conv.ready) return;
-
 		if (sendButton.firstElementChild.disabled) return;
 
 		await ensureConversation();
+		const conv = unconscious(selectedConversation);
+		if (!conv.ready) return;
 
 		const toAdd = [];
 		const text = inputText.trim();
@@ -286,15 +286,17 @@ export const createUserInputComposer = (scroller) => {
 			}
 		}
 
-		const content = await parseUserInput(text, attachments);
+		const content = await parseUserInput(text, unconscious(attachments));
 		if (content) toAdd.push({role: 'user', content, time: Date.now()});
+
+		const stillDisplaying = conv === unconscious(selectedConversation);
 
 		inputText.value = '';
 		userInput.style.height = '';
 		attachments.length = 0;
 
 		// Abort previous if any
-		const aborter = unconscious(abortCompletion);
+		const aborter = runningConversations.get(conv.id)?.abort;
 		if (aborter) {
 			if (content) {
 				for (let i = 0; i < toAdd.length; i++) {
@@ -309,20 +311,24 @@ export const createUserInputComposer = (scroller) => {
 			if (event.key) return;
 
 			aborter.abort();
-			$update(abortCompletion);
+			if (stillDisplaying) $update(abortCompletion);
 			return;
 		}
 
 		await EVENT_BUS.post(['beforeSend'], conv);
 
 		if (toAdd.length) {
-			messages.push(...toAdd);
-			scrollMessagesToBottom(true);
+			(await getMessages(conv)).push(...toAdd);
+
+			if (stillDisplaying) {
+				$update(messages);
+				scrollMessagesToBottom(true);
+			}
 
 			if (config.reviewMessage) return;
 		}
 
-		submitUserChatMessage(true);
+		submitUserChatMessage(true, conv);
 	}
 
 	EVENT_BUS.on(['mdURI', 'aint-send'], (uri, _, a) => {

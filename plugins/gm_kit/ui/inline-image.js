@@ -13,7 +13,7 @@ import {registerCodeBlockRenderer} from "/src/markdown/renderer.js";
 import {SHA256} from "unconscious/common/SHA256.js";
 import {base64DecodeToUint8Array, base64Encode} from "@roj234/shared/base64";
 import {inspect} from "@roj234/util-inspect";
-import {throwDOMException} from "/common/pure-utils.js";
+import {once, throwDOMException} from "/common/pure-utils.js";
 import {DI_settings, onLoad} from "/src/hooks.js";
 import {getKV, setKV} from "/src/database.js";
 import {openModal} from "/src/components/Layer.js";
@@ -114,6 +114,7 @@ registerCodeBlockRenderer("image", (text, language, node, is_finished, opt) => {
 		let blob;
 
 		if (endpoint.endsWith("/prompt")) {
+			await loadComfyUIScript();
 			const code = unconscious(COMFY_SCRIPT);
 			if (!code) throw '未配置ComfyUI工作流';
 			const {log, value} = await RunJS.script({
@@ -272,6 +273,13 @@ const MyControl = ({accept, state, id}) => <div className="choice-scroll radio r
 	<span style="margin-left:8px">{() => state.name}</span>
 </div>
 
+const loadComfyUIScript = once(() => getKV("mg|comfy-script", COMFY_SCRIPT));
+const observer = new IntersectionObserver((entries) => {
+	if (entries.at(-1).isIntersecting) loadComfyUIScript();
+});
+const elm = <MyControl accept="*.json" state={COMFY_SCRIPT} id="mg|comfy-script" />;
+observer.observe(elm);
+
 const DATALIST_ID = "DL-imageApiProvider";
 GLOBAL_SETTINGS.push({
 	id: "mg_img_api",
@@ -285,12 +293,10 @@ GLOBAL_SETTINGS.push({
 	name: <>ComfyUI 工作流<span className="spacer" /><DocumentLink href="documents/tts.md">文档</DocumentLink></>,
 	title: "使用 Export 而不是 Export (API) 从 ComfyUI 导出",
 	type: "element",
-	element: <MyControl accept="*.json" state={COMFY_SCRIPT} id="mg|comfy-script" />,
+	element: elm,
 });
 
 onLoad(() => {
-	getKV("mg|comfy-script", COMFY_SCRIPT);
-
 	const owner = DI_settings.byId('mg_img_api');
 	owner.append(<datalist id={DATALIST_ID}>
 		<option value="http://127.0.0.1:8188/prompt" label="ComfyUI"/>

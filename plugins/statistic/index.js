@@ -7,5 +7,5 @@ COMMAND_REGISTRY['stat'] = [
 		const conv = unconscious(selectedConversation);
 		import("./Statistic.js").then(s => s.openStatistic(conv));
 	},
-	"显示耗时详情"
+	"会话分析：耗时、费用、模型与工具"
 ]

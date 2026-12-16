@@ -4,6 +4,7 @@
 	--c-tool:     #12b886;
 	--c-subagent: #f59f00;
 	--c-waiting:  #adb5bd;
+	--c-other:    #9775fa;
 
 	padding: 0 20px;
 	color: var(--text);

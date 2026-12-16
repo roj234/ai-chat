@@ -24,10 +24,10 @@ let table;
 /**
  * @type {import("unconscious").ReactivePromise<{ hash: string, name: string, lastModified: number, user?: string }[]>}
  */
-const blobs = $asyncState(async currentPage => {
+const blobs = $asyncState(async (currentPage, signal) => {
 	const term = unconscious(searchTerm);
 	const all = unconscious(listAll) ? '&all=1' : '';
-	const result = await requestBackend(`blobs?page=${currentPage}&limit=${pageSize}${term ? `&term=${encodeURIComponent(term)}` : ''}${all}`);
+	const result = await requestBackend(`blobs?page=${currentPage}&limit=${pageSize}${term ? `&term=${encodeURIComponent(term)}` : ''}${all}`, { signal });
 	total.value = result.total;
 	return result.data;
 }, currentPage);

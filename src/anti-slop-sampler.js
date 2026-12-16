@@ -23,7 +23,7 @@ export const createAntiSlopSampler = (topP, minP, patterns, context, window = 10
 		regex: new RegExp(str, "g"),
 		threshold: prob,
 	}));
-	const constant_pattern = new RegExp("(?:"+constant_pattern_tmp.join(")|(?:")+")", "g");
+	const constant_pattern = constant_pattern_tmp.length ? new RegExp("(?:"+constant_pattern_tmp.join(")|(?:")+")", "g") : /(?!)/;
 
 	const prob_pattern_indices = Array(prob_patterns.length).fill(0);
 	let constant_pattern_index = 0;

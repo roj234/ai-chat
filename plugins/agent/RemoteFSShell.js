@@ -34,9 +34,7 @@ const execTracker = func => {
 /** @type {AiChat.FunctionTool} */
 const Spawn = {
 	name: "Spawn",
-	description: `Execute a program with an array of arguments.
-- Escaping-safe (no shell interpretation), ideal for complex arguments.
-- Use background=true for long-running background programs like dev server`,
+	description: `Run without shell interpretation. Prefer for complex arguments.`,
 	interactive: "secure",
 	script: execTracker("spawn"),
 	title: prefixTitle("运行程序:", "explanation"),
@@ -74,34 +72,35 @@ const Spawn = {
 /** @type {AiChat.FunctionTool} */
 const WriteStdin = {
 	name: "WriteStdin",
-	description: "Write text to the stdin of a previously launched program.",
+	description: "Write to process stdin.",
 	script: fileAccess("feed"),
 	title: (req, ctx) => {
 		const toolParameters = getToolParameters(ctx, req);
-		let content = toolParameters.content.trim();
+		let content = (toolParameters.content ?? '').trim();
 		let idx = content.indexOf('\n');
 		if (idx > 0 || content.length > 100) {
 			if (idx < 0) idx = 100;
 			content = content.slice(0, idx) + " ...";
 		}
 
-		return "进程 "+toolParameters.pid+" 写入 "+content;
+		const action = toolParameters.eof ? (toolParameters.content ? "写入并关闭输入 " : "关闭输入") : "写入 ";
+		return `进程 ${toolParameters.pid} ${action}${content}`;
 	},
 
 	parameters: {
 		type: "object",
 		properties: {
-			pid: { type: "number", },
-			content: { type: "string", description: "Include a trailing LF if the program is line-buffered and waits for Enter." },
+			pid: { type: "integer" },
+			content: { type: "string", description: "Include \\n for Enter." },
+			eof: { type: "boolean", default: false }
 		},
-		required: ["pid", "content"]
+		required: ["pid"]
 	}
 };
 /** @type {AiChat.FunctionTool} */
 const Shell = {
 	name: "Shell",
-	description: `Run a command string through a shell.
-- Use when you need shell syntax (pipelines \`|\`, redirections \`>\`, chaining \`&&\`, etc.) or built-in tools (tar, unzip, ls, etc.).`,
+	description: `Run shell commands. Supports pipes, redirection and built-in tools.`,
 	interactive: "secure",
 	script: execTracker("shell"),
 	title: prefixTitle("执行命令:", "explanation"),
@@ -179,8 +178,7 @@ ${programs}
 - Prefer reusable scripts over repeating ad-hoc commands.
 - Long outputs will be redirected to a log file; inspect tails with \`Read({offset: -N})\`.
 - Non-background commands auto-detach to background after 30s. Never poll or \`sleep\`; wait for the \`<process pid exitCode logPath>\` notification.
-- \`explanation\` parameter:
-   - REQUIRED for every command.
+- \`explanation\` is REQUIRED for every command.
    - One sentence human-readable summary of why run it.
    - Logged for audit purposes.
 </command-execution>`;

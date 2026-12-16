@@ -35,6 +35,7 @@ export {defaultSystemPrompt, defaultTitlePrompt};
 
 export const GLOBAL_SETTINGS = [
 	{
+		_db: true,
 		id: "generateTitle",
 		name: "标题生成模式",
 		type: "radio",
@@ -49,6 +50,7 @@ export const GLOBAL_SETTINGS = [
 		}
 	},
 	{
+		_db: true,
 		id: "titleModel",
 		name: "标题总结模型",
 		type: "input",
@@ -470,36 +472,6 @@ export const GLOBAL_SETTINGS = [
 		load: (obj) => obj && inspect(obj),
 	},
 	// model
-	// prompt
-	{
-		id: "systemPrompt",
-		_tab: 'prompt',
-		_group: 'prompt',
-		name: "系统提示词",
-		title: "替换默认系统提示词，修改导致缓存立即失效。不影响子智能体。\n建议通过下方的下拉菜单保存模板，并通过 {{:名称}} 引用",
-		type: "textbox",
-		placeholder: defaultSystemPrompt
-	},
-	{
-		id: "titlePrompt",
-		name: "标题总结提示词",
-		title: "要求输出带title字段的JSON",
-		_tab: "prompt",
-		type: "textbox",
-		placeholder: defaultTitlePrompt
-	},
-	{
-		id: "parseThinkTag",
-		name: "解析响应中的思维链XML标签 (<think> 等)",
-		_tab: "prompt",
-		type: "radio",
-		required: true,
-		choices: {
-			"否": false,
-			"是": true,
-		},
-	},
-	// prompt
 	// sampling
 	{
 		id: "temperature",
@@ -654,6 +626,38 @@ export const GLOBAL_SETTINGS = [
 		load: (obj) => obj && inspect(obj),
 	},
 	// sampling
+	// prompt
+	{
+		_db: true,
+		id: "systemPrompt",
+		_tab: 'prompt',
+		_group: 'prompt',
+		name: "系统提示词 (弃用，请用【助手】功能)",
+		title: "替换默认系统提示词，修改导致缓存立即失效。不影响子智能体。\n建议通过下方的下拉菜单保存模板，并通过 {{:名称}} 引用",
+		type: "textbox",
+		placeholder: defaultSystemPrompt
+	},
+	{
+		_db: true,
+		id: "titlePrompt",
+		name: "标题总结提示词",
+		title: "要求输出带title字段的JSON",
+		_tab: "prompt",
+		type: "textbox",
+		placeholder: defaultTitlePrompt
+	},
+	{
+		id: "parseThinkTag",
+		name: "解析响应中的思维链XML标签 (<think> 等)",
+		_tab: "prompt",
+		type: "radio",
+		required: true,
+		choices: {
+			"否": false,
+			"是": true,
+		},
+	},
+	// prompt
 	// customize
 	{
 		id: "sound",
@@ -724,6 +728,7 @@ export const GLOBAL_SETTINGS = [
 	// customize
 	// 因为模块加载顺序的原因 data 整个模块被拆分到 data-exchange.js 和 PresetDropdown.jsx 了
 	{
+		_db: true,
 		id: "apiRetry",
 		name: "API 错误重试",
 		title: "仅限429等可重试错误。",
@@ -733,6 +738,7 @@ export const GLOBAL_SETTINGS = [
 		default: 3
 	},
 	{
+		_db: true,
 		id: "readTimeout",
 		name: "读取空闲超时",
 		title: "连续无文本增量（卡了）时自动重试。",
@@ -779,6 +785,7 @@ export const GLOBAL_SETTINGS = [
 		default: PP_AUTO
 	},
 	{
+		_db: true,
 		id: "toolRetryLimit",
 		_tab: "tools",
 		name: "工具参数错误重试",
@@ -791,6 +798,7 @@ export const GLOBAL_SETTINGS = [
 		inline: true,
 	},
 	{
+		_db: true,
 		id: "permittedTools",
 		_tab: "tools",
 		name: "全局工具批准配置",
@@ -813,6 +821,7 @@ export const GLOBAL_SETTINGS = [
 		}
 	},
 	{
+		_db: true,
 		id: "sb_secureEnv",
 		_tab: "tools",
 		name: "RunJS 秘密环境变量",
@@ -834,6 +843,7 @@ export const GLOBAL_SETTINGS = [
 		load: (obj) => obj && inspect(obj),
 	},
 	{
+		_db: true,
 		id: "sb_env",
 		_tab: "tools",
 		name: "RunJS 公开环境变量",
@@ -855,6 +865,7 @@ export const GLOBAL_SETTINGS = [
 		load: (obj) => obj && inspect(obj),
 	},
 	{
+		_db: true,
 		id: "sb_secureUrl",
 		_tab: "tools",
 		name: "RunJS 网址白名单",
@@ -977,17 +988,6 @@ if (IS_ANDROID_BUILD) {
 
 export const BODY_PARAMETERS = GLOBAL_SETTINGS.filter(({id = "", _tab}) => (id !== 'antiSlop' && _tab === "sampling"));
 BODY_PARAMETERS.forEach(item => item.body_id = item.id);
-
-export const PRIVATE_CONFIG_KEY = `theme
-checkUpdate
-width
-sidebarWidth
-sound
-expandThinkBlock
-backgroundFit
-db_servers
-db_pat
-_new`.split("\n");
 
 export const presetCategories = {};
 for (const [k, v] of [

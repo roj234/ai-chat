@@ -236,7 +236,7 @@ export const ConversationList = () => {
 			const time = conv.time;
 			const arr = unconscious(conversations);
 			const latest = arr[0];
-			if (time > latest.time) {
+			if (!latest || time > latest.time) {
 				let index = arr.indexOf(conv);
 				if (index >= 0) arr.splice(index, 1);
 				conversations.unshift(conv);

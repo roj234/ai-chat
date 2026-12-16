@@ -16,6 +16,7 @@ export const HTMLTagKinds = {
 		"section",  "div", "span", "hr", "mark",
 		"img", "a",
 	],
+	//FIXME 做好frames之后删掉这个。
 	style: ["style"],
 };
 
@@ -165,7 +166,7 @@ export const createStreamingMarkdownParser = (output, options) => {
 	);
 };
 
-function frameStream(parser) {
+function frameStream(parser, options) {
 	let source = '';
 	let pos = 0;
 	let ended = false;
@@ -210,7 +211,7 @@ export const createMarkdownStream = () => {
 
 			dom.replaceChildren();// 这个给AntiSlop的重试循环用
 
-			parser = frameStream(createStreamingMarkdownParser(dom, options));
+			parser = frameStream(createStreamingMarkdownParser(dom, options), options);
 		}
 		if (!str || !parser) return;
 

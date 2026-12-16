@@ -48,8 +48,8 @@ export const setIsLlamaCppBackend = (b, b2) => {
 /**
  * @type {import("unconscious").ReactivePromise<AiChat.ApiModel[]>}
  */
-export const models = $asyncState(endpoint => {
-	return endpoint?.url ? jsonFetch(resolveDBRelativeURL(endpoint.url) + "/models", {key: endpoint.key}).then(({data}) => data) : [];
+export const models = $asyncState((endpoint, signal) => {
+	return endpoint?.url ? jsonFetch(resolveDBRelativeURL(endpoint.url) + "/models", {key: endpoint.key, signal}).then(({data}) => data) : [];
 }, _modelEndpoint);
 
 /**

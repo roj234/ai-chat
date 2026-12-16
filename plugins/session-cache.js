@@ -7,7 +7,7 @@ GLOBAL_SETTINGS.push({
 	_tab: "data",
 	id: "messageCacheCap",
 	name: "消息缓存容量",
-	title: "在内存中至少保留最近打开的N个会话的全量消息，而不是每次从服务器拉取。",
+	title: "在内存中至少保留最近打开的N个会话中已加载的消息，而不是每次从服务器拉取。",
 	type: "number",
 	min: 0,
 	default: 20,

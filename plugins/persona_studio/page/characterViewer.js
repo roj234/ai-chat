@@ -27,11 +27,11 @@ const currentPage = $state(1);
 const pages = $state();
 const searchTerm = $state();
 
-const cards = $asyncState(async page => {
+const cards = $asyncState(async (page, signal) => {
 	let term = unconscious(searchTerm);
 	if (mayUseBackend) {
 		try {
-			const data = await requestBackend(API_PREFIX+'?page=' + page + '&limit=' + limit + (term ? '&search=' + encodeURIComponent(term) : ''), undefined);
+			const data = await requestBackend(API_PREFIX+'?page=' + page + '&limit=' + limit + (term ? '&search=' + encodeURIComponent(term) : ''), { signal });
 			pages.value = Math.ceil(data.total / limit);
 			return decodeObjects(data.data);
 		} catch (e) {

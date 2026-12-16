@@ -16,6 +16,7 @@ if not exist config.js (
 )
 
 chcp 65001
+set PYTHONUTF8=1
 set PYTHONENCODING=utf-8
 set LC_ALL=zh_CN.UTF-8
 set LANG=zh_CN.UTF-8

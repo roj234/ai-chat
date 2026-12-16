@@ -1,33 +1,22 @@
-import {prettyError} from "/src/utils/utils.js";
+import {dontInline, prettyError} from "/src/utils/utils.js";
 import {config} from "/src/states.js";
-import {provider_presets} from "/media/provider_presets.js";
-import {DI_settings, onLoad} from "/src/hooks.js";
+import {DI_settings} from "/src/hooks.js";
 import {openModal, showToast} from "/src/components/Layer.js";
 import {jsonEval, jsonGet} from "unconscious/common/json-schema-utils.js";
 import {applyDelta, sseFetch} from "/common/fetch-utils.js";
 import {highlightJsonLike} from "/src/markdown/highlight.js";
-import {AsyncButton} from "/src/components/AsyncButton.jsx";
 import {renderMarkdownToElement} from "/src/markdown/markdown.js";
-import {$unwatch, $watch, unconscious} from "unconscious";
+import {$unwatch, $watch} from "unconscious";
 import {models, updateModels} from "/src/presets.js";
 import {resolveDBRelativeURL} from "/src/database.js";
 import {DocumentLink} from "./DocumentLink.js";
+
+dontInline();
 
 const EMPTY_WAV = `UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=`;
 const EMPTY_BMP = `Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAAATCwAAEwsAAAAAAAAAAAAA/wAAAA==`;
 // 你肯定不知道我怎么做出来的
 const EMPTY_MP4 = `AAAAHGZ0eXBpc29tAAACAGlzb21pc28ybXA0MQAAAB9tZGF03ABMYXZjNjEuMy4xMDAAAjBADgEYIAcAAAEybW9vdgAAASp0cmFrAAABIm1kaWEAAAAgbWRoZAAAAAAAAAAAAAAAAAAAH0AAAAQIVcQAAAAAAPptaW5mAAAA8nN0YmwAAAB+c3RzZAAAAAAAAAABAAAAbm1wNGEAAAAAAAAAAQAAAAAAAAAAAAEAEAAAAAAfQAAAAAAANmVzZHMAAAAAA4CAgCUAAQAEgICAF0AVAAAAAAAfQAAABZIFgICABRWIVuUABoCAgAECAAAAFGJ0cnQAAAAAAAAfQAAABZIAAAAgc3R0cwAAAAAAAAACAAAAAQAABAAAAAABAAAACAAAABxzdHNjAAAAAAAAAAEAAAABAAAAAgAAAAEAAAAcc3RzegAAAAAAAAAAAAAAAgAAABMAAAAEAAAAFHN0Y28AAAAAAAAAAQAAACQ=`;
-
-onLoad((app) => {
-	const DATALIST_ID = 'DL-providers';
-	const owner = DI_settings.byId('endpoint');
-	owner.append(<datalist id={DATALIST_ID}>
-		{Object.entries(provider_presets).map(([k, v]) =>
-			<option value={k} label={v}/>
-		)}
-	</datalist>);
-	owner.children[0].setAttribute("list", DATALIST_ID);
-});
 
 let streamFlag;
 let tokenUsage;
@@ -445,7 +434,7 @@ async function checkModelCapability() {
 	return results.map((item, i) => title[i]+": "+(i>=11?item:(item?"支持":"不支持"))).join('\n');
 }
 
-const testModel = () => new Promise((resolve, reject) => {
+export const testModel = () => new Promise((resolve, reject) => {
 	streamFlag = false;
 	const isLegacyCompletionMode = config.mode !== "chat";
 	const check = () => {
@@ -519,7 +508,7 @@ const testModel = () => new Promise((resolve, reject) => {
 	check();
 });
 
-const testProvider = () => new Promise((resolve, reject) => {
+export const testProvider = () => new Promise((resolve, reject) => {
 	updateModels(true);
 	const cb = () => {
 		if (models.loading) return;
@@ -535,9 +524,3 @@ const testProvider = () => new Promise((resolve, reject) => {
 	};
 	$watch(models, cb, false);
 });
-
-onLoad(() => {
-	const target = DI_settings.byId("provider");
-	const tab = DI_settings.byId("providerTab");
-	target.insertBefore(<AsyncButton className={"btn ghost"} onClick={(target) => unconscious(tab)[0] === '/' ? testModel() : testProvider()}>测试</AsyncButton>, target.lastElementChild);
-})

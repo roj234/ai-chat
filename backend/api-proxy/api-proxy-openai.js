@@ -165,9 +165,9 @@ async function SSEHandler(logPath, apiPath, blobDir, ctx) {
 			}
 		}
 
-		if (initFormat === 'responses') return responsesProxyHandler(obj, target, logPath, ctx, moderationHandlers);
-		if (initFormat === 'gemini') return geminiProxyHandler(obj, target, logPath, ctx, moderationHandlers);
-		if (initFormat === 'anthropic') return anthropicProxyHandler(obj, target, logPath, ctx, moderationHandlers);
+		if (initFormat === 'responses') return responsesProxyHandler(obj, target, logPath, ctx, moderationHandlers, false, firstChunk);
+		if (initFormat === 'gemini') return geminiProxyHandler(obj, target, logPath, ctx, moderationHandlers, firstChunk);
+		if (initFormat === 'anthropic') return anthropicProxyHandler(obj, target, logPath, ctx, moderationHandlers, firstChunk);
 
 		body = createJsonStream(obj);
 		//duplex = 'half';
@@ -233,8 +233,7 @@ async function SSEHandler(logPath, apiPath, blobDir, ctx) {
 
 			if (!pm.req) {
 				if (null == id) return;
-				chunk.resumable = pm.begin(id, target);
-				if (firstChunk) pm.send(JSON.stringify(firstChunk));
+				chunk.resumable = pm.begin(id, firstChunk);
 			}
 
 			const {choices, text, ...rest} = chunk;

@@ -5,7 +5,7 @@ import {downloadFile, prettyError} from "./utils/utils.js";
 import {ZipReader, ZipWriter} from "@roj234/jszip/io";
 import {$computed, $state, $update, unconscious} from "unconscious";
 import {decodeObjects, serializeJSON} from "./utils/serialization.js";
-import {GLOBAL_SETTINGS, PRIVATE_CONFIG_KEY} from "./settings.js";
+import {GLOBAL_SETTINGS} from "./settings.js";
 import {DI_settings} from "./hooks.js";
 import {createJsonParser} from "@roj234/stream-json";
 import {Icon_exportAll, Icon_exportChat, Icon_exportChats, Icon_exportProviders} from "./components/Icons.jsx";
@@ -294,9 +294,7 @@ export const exportConversation = async (type, conv) => {
 	if (type&2) {
 		const compression = {compression: true};
 
-		const copyConfig = {...unconscious(config)};
-		PRIVATE_CONFIG_KEY.forEach(key => delete copyConfig[key]);
-
+		const copyConfig = unconscious(config);
 		await zw.add("config.json", JSON.stringify(copyConfig), compression);
 
 		const kvList = await kvListGetValues(type&4 ? "*" : "preset");

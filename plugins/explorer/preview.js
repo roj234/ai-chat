@@ -1,7 +1,7 @@
 import {loadLanguage} from "/src/markdown/highlight.js";
 import {readAsString} from "/common/chardet.js";
 import {closeWindow, openWindow} from "/src/components/Windows.jsx";
-import {AudioPlayer} from "./AudioPlayer.jsx";
+import {audioWidget, createMediaPlayer} from "./MediaPlayer.jsx";
 import {showToast} from "/src/components/Layer.js";
 import {formatDate, formatSize} from "unconscious/common/Utils.js";
 import {renderMarkdownToElement} from "/src/markdown/markdown.js";
@@ -28,7 +28,7 @@ const TEXT_EXT = /\.?(?:txt|log|rtf)$/i;
 
 const sizeByKind = immutableObjectMap({
 	video: { width: 960, height: 600, icon: <i className="ri-file-video-fill" /> },
-	audio: { width: 500, height: 85, resizable: false, icon: <i className="ri-file-music-fill" /> },
+	audio: { width: 760, height: 500, icon: <i className="ri-file-music-fill" /> },
 	binary: { width: 300, height: 200, resizable: false, icon: <i className="ri-file-unknow-fill" /> },
 	'too-large': { width: 400, height: 200, resizable: false, icon: <i className="ri-error-warning-fill" /> },
 	md: { width: 700, icon: <i className="ri-file-text-fill" /> },
@@ -151,6 +151,10 @@ export async function vfsPreview(fs, path, overrideFileName, editable, __knownMe
 		else if (AUDIO_EXT.test(extname)) kind = 'audio';
 		else if (extname === 'pdf') kind = 'pdf';
 
+		if (kind === 'audio' || kind === 'video') {
+			return vfsPreviewMedia(fs, [{path, name: overrideFileName || filename, size: data.size}], 0);
+		}
+
 		if (directUrl) {
 			data.toUrl = () => directUrl;
 			data.revokeUrl = () => {};
@@ -194,8 +198,6 @@ export async function vfsPreview(fs, path, overrideFileName, editable, __knownMe
 				//case 'pdf': el = <iframe src={data.toUrl()} sandbox={!directUrl ? "" : undefined} width="100%" height="100%" />; break;
 				// 这个支持自动折行，等我的编辑器支持再删
 				case 'text': el = <HighlightBox code={data} filename={filename} />; break;
-				case 'video': el = <video style="width:100%;height:100%" src={data.toUrl()} controls />; break;
-				case 'audio': el = <AudioPlayer src={data} />; break;
 				case 'html': el = htmlRenderer(fs, data, path);break;
 				default:el = <div className="md col" style="align-items:center;justify-content:center;height:100%;gap:8px">
 					<div style="font-size:12px">{formatSize(data.size)} · {formatDate("Y-m-d H:i:s", data.lastModified)}</div>
@@ -244,4 +246,34 @@ export function vfsPreviewImage(images, fs, forcedIndex) {
 export {createEditorWidget, openFileEditor} from "./Editor.js";
 export {createExplorerWidget, openFileBrowser} from "./Explorer.jsx";
 
-export const createAudioPlayerWidget = (blob) => <AudioPlayer src={blob} />;
+export const createAudioPlayerWidget = audioWidget;
+
+export function vfsPreviewMedia(fs, items, index, files) {
+	const title = $state('');
+	const audio = item => AUDIO_EXT.test(item.path);
+	const win = openWindow({
+		id: 'preview media ' + encodeURI(vfsIdentity(fs[FS_SOURCE])), title,
+		...sizeByKind[audio(items[index]) ? 'audio' : 'video'],
+		element(state) {
+			const player = createMediaPlayer();
+			state.setMedia = player.setMedia;
+			return player;
+		}
+	});
+	const read = ({path}) => callFileSystemFunc(fs, 'readRaw', {path});
+	win.setMedia(items, index, {
+		audio, read,
+		select(item) { title.value = item.path; },
+		download(item) {
+			vfsDownload(fs, item.path, item.name).catch(e => showToast('下载失败：' + e.message, 'error'));
+		},
+		resolve(item) {
+			const url = resolveVirtualUrl(fs, item.path);
+			if (url) return url;
+			if (item.size > PREVIEW_NOSW_MAX) throw Error('文件过大，请启用资源缓存和 VFS 静态服务');
+			return read(item);
+		},
+		siblings() {return files;}
+	});
+	return win;
+}

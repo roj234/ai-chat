@@ -10,11 +10,11 @@ import {openModal, showToast} from "/src/components/Layer.js";
 import {presets} from "/src/presets.js";
 import {IMAGE_MIMES} from "/src/components/UserInputComposer.jsx";
 import {formatSize} from "unconscious/common/Utils.js";
-import {serializeMsgpack} from "/src/database/remoteDB.js";
 import {compressImage} from "/common/imate.js";
 import {importConversationData} from "/src/data-exchange.js";
 import {JsonEditor} from "/src/components/JsonEditor.jsx";
 import {PLACEHOLDERS, setPlaceholder} from "/src/utils/placeholder.js";
+import {serializeMsgpack} from "../src/utils/serialization.js";
 
 const PROFILE_KVS_ID = 'assistant';
 const profiles = $state([]);
