@@ -5,6 +5,7 @@ import fs from "node:fs";
 import {cachePreparedSql} from "./sqliteUtils.js";
 import {TSDB} from "@roj234/logdb";
 import {LRUCache} from "@roj234/lru-cache";
+import {migrate530_SQLite} from "/migrations/migrate530.sqlite.js";
 
 /** @type {LRUCache<string, { close: Function }>} */
 let databases;
@@ -23,6 +24,7 @@ export const closeAllConnections = () => databases && Promise.all([...databases.
  *
  * @param {Object} obj
  * @param {string | symbol} key
+ * @param cacheKey
  * @param {Function} fn
  */
 function _once(obj, key, cacheKey, fn) {
@@ -89,7 +91,7 @@ PRAGMA user_version = `+DB_VERSION);
 			if (user_version < 6) throw new Error("您的用户数据版本过低，自动升级已经不被支持（说真的v4之前还有第三个人用？）");
 			console.log("正在更新用户数据 目标版本",DB_VERSION,"当前版本",user_version);
 
-			// code here
+			if (user_version < 7) migrate530_SQLite(db);
 
 			console.log("更新成功");
 			db.exec(`PRAGMA user_version = `+DB_VERSION);
@@ -106,7 +108,7 @@ PRAGMA optimize;`);
 }
 
 // 数据库版本号
-const DB_VERSION = 6;
+const DB_VERSION = 7;
 
 const createConversations = `
 	CREATE TABLE conversations (

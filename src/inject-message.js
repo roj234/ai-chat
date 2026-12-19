@@ -1,13 +1,38 @@
-import {EVENT_BUS, LOCKED, runningConversations, updateMessageIf,} from "/src/states.js";
+import {EVENT_BUS, finishReasonOf, LOCKED, runningConversations, updateMessageIf,} from "/src/states.js";
 import {getMessages, updateConversation} from "/src/database.js";
 import {submitUserChatMessage} from "./api-request.js";
 import {lockConversation, unlockConversation} from "./conversation-lock.js";
 import {getImmediateMessages} from "./database.js";
 import {debugSymbol} from "@roj234/shared";
 
+const IS_CLONED = debugSymbol("AppendedByFn");
+/**
+ *
+ * @param {string} text
+ * @param {OpenAI.Message} msg
+ */
+export const appendText = (text, msg) => {
+	const content = msg.content;
+	if (Array.isArray(content)) {
+		const last = content.at(-1);
+		if (last[IS_CLONED]) {
+			last.text += text;
+		} else {
+			msg.content = [...content, {
+				type: "text",
+				text: text,
+				[IS_CLONED]: true
+			}];
+		}
+	} else {
+		msg.content += text;
+	}
+};
+
+
 function doInsert(last, msgs, items) {
 	const deferred = [];
-	const flag = last?.finish_reason !== 'stop';
+	const flag = finishReasonOf(last) !== 'stop';
 	for (let item of items) {
 		if (item.defer) {
 			if (flag) {
@@ -45,7 +70,7 @@ export const injectMessages = async (conv, ...items) => {
 		try {
 			msgs = await getMessages(conv);
 			const last = msgs.at(-1);
-			if (!cannotInsertAfter(last) && !runningConversations.has(conv.id)) {
+			if (!deniesAppend(last) && !runningConversations.has(conv.id)) {
 				const remain = doInsert(last, msgs, items);
 				if (remain.length) {
 					(conv.pendingMessages??=[]).push(...remain);
@@ -75,7 +100,10 @@ export const injectMessages = async (conv, ...items) => {
  * @param {AiChat.Message} m
  * @return {boolean}
  */
-export const cannotInsertAfter = m => m?.role === 'assistant' && (m.error || m.finish_reason === 'interrupt' || m.finish_reason === 'length');
+export const deniesAppend = m => {
+	const r = finishReasonOf(m);
+	return r && r !== 'stop' && r !== 'tool_calls';
+};
 
 /**
  *
@@ -89,7 +117,7 @@ const flushNotifications = (conv, messages, last) => {
 	if (pm && !conv[LOCKED]) {
 		if (!last) {
 			last = messages.at(-1);
-			if (cannotInsertAfter(last)) return;
+			if (deniesAppend(last)) return;
 		}
 
 		const remain = doInsert(last, messages, pm);

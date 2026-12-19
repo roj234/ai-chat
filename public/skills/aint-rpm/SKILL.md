@@ -106,6 +106,20 @@ AI生成的文件缓存在 `~/rpm/.cache/`
     海雾还未散去，远处的钟声敲响了第五下。
     ```
 
+### 导演标记
+
+`<pace>文本</pace>`
+- 可以设置属性 slow medium fast instant
+- 它们可以直接是键 如 `<pace slow>` 也可以是 `<pace speed="slow">` 还可以是 `<pace cps=5>`
+- slow normal fast 分别是 0.5 1 2 倍标准速率，标准速率还没想好多少CPS，也许是一个设置项
+- instant 的语义不同：文本会被缓冲，不显示，直到标签闭合的那一刻才出现
+
+`<pause ms="1500" />`
+- 等待 1500 毫秒
+
+`<pause />`
+- 等待直到玩家点击
+
 ### 其它标签
 
 > - 需要同时在设置中开启HTML标签（基础）解析。
@@ -150,6 +164,10 @@ GMToolkit 包含4个工具
 - RollDice: 获取随机数 (5d4+3 这种)
 - UpdateVariable: 结构化更新变量
 - Wait: 计时等待
+
+Wait 可以做 QTE，例如炸弹还有 60 秒就要爆炸了，你要怎么做
+- Note for QTE: account reading / typing latency. The user needs time to read the prompt, think, type, and send.
+- 10 seconds is only appropriate for single-key / single-click prompts. 
 
 这些工具集可以按需打开
 - 向用户提问/AskUser

@@ -35,7 +35,7 @@ const sandboxInstances = new Map;
 const lastWaited = debugSymbol("LastIndex");
 
 /**
- * @type {Record<string, function(AiChat.Conversation, AiChat.ToolResponse, Set<function(): void>): Record<string, Function>>}
+ * @type {Record<string, function(AiChat.Conversation, AiChat.ToolResult, Set<function(): void>): Record<string, Function>>}
  */
 export const JS_HOST_MODULES = {
 	'tools': (conv, ctx, onEnded) => new Proxy({
@@ -110,11 +110,11 @@ export const JS_HOST_MODULES = {
 			if (key === "RunJS") throwDOMException("Recursion.", FSE_NotAllowed);
 
 			return target[key] ??= async (args) => {
-				const ptc = (ctx.delegatedCalls ??= { tool_calls: [], tool_responses: [] });
+				const ptc = (ctx.delegatedCalls ??= []);
 
-				if (ptc.tool_calls.length >= 100) throwDOMException("Too many calls", FSE_NotAllowed);
+				if (ptc.length >= 100) throwDOMException("Too many calls", FSE_NotAllowed);
 
-				const pos = ptc.tool_calls.push({
+				const pos = ptc.push({
 					function: {
 						name: key,
 						arguments: JSON.stringify(args || {})
@@ -122,9 +122,9 @@ export const JS_HOST_MODULES = {
 					[BY_PTC]: true
 				}) - 1;
 
-				await runTools(ptc, conv, pos, undefined, UNSAFE_TOOL_DENY_MESSAGE_AFK);
+				await runTools(null, conv, pos, undefined, UNSAFE_TOOL_DENY_MESSAGE_AFK, ptc);
 
-				return ptc.tool_responses[pos];
+				return ptc[pos].result;
 			}
 		}
 	})
@@ -196,7 +196,8 @@ export const RunJS = {
 	name: "RunJS",
 	description: `Run inline code or script in a persistent ES2023+ ESM sandbox.
 Prefer for computation and cross-VFS file processing.
-Top-level await, .cjs (module.exports only). Modules are cached.
+Within a session, modules and globalThis are shared.
+Top-level await, .cjs (module.exports only).
 MUST await async work. Use console.log for output.
 Globals: fs (async, all VFSs, workspace cwd), Buffer, process, crypto.subtle, CompressionStream, OffscreenCanvas, FontFace.
 Node shims: fs/promises, path, url, util. No require() or sync fs.
@@ -227,6 +228,7 @@ unsafe-eval required for eval, WASM and remote imports.`,
 			},*/
 			permissions: {
 				type: "array",
+				description: "Changing permissions resets the session.",
 				items: {
 					enum: ['unsafe-eval']
 				}
@@ -241,7 +243,7 @@ unsafe-eval required for eval, WASM and remote imports.`,
 	},
 	title(tc, ctx) {
 		const args = getToolParameters(ctx, tc);
-		return args.explanation ? "运行脚本: "+args.explanation : (args.scriptPath ? '运行 ' + args.scriptPath : `运行脚本 (${formatSize(args.code?.length)})`);
+		return args.explanation ? "脚本: "+args.explanation : (args.scriptPath ? '运行 ' + args.scriptPath : `运行脚本 (${formatSize(args.code?.length)})`);
 	},
 	renderInput(ctx, box, tc) {
 		let {code, ...rest} = getToolParameters(ctx, tc);
@@ -508,6 +510,6 @@ unsafe-eval required for eval, WASM and remote imports.`,
 	undo(ctx, conv, tc) {
 		const ptc = ctx.delegatedCalls;
 		if (!ptc) return;
-		undoToolCalls(conv, [ptc], 0);
+		undoToolCalls(conv, [{tool_calls: ptc}], 0);
 	}
 };

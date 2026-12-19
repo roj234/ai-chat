@@ -1,23 +1,19 @@
 import "./StoryTurn.css";
 import {$once, createReactiveMarkdown, registerSchemaMessageRole, schemaToPrompt} from "/common/ReactiveJSON.js";
-import {$foreach, $update, unconscious} from "unconscious";
-import {
-	abortCompletion,
-	config,
-	ensureConversation,
-	messages,
-	selectedConversation,
-	updateMessageUI
-} from "/src/states.js";
+import {$foreach, unconscious} from "unconscious";
+import {abortCompletion, config, ensureConversation, messages, selectedConversation} from "/src/states.js";
 import {COMMAND_REGISTRY} from "/src/commands.js";
 
-import {UpdateVariable} from "../../gm_kit/Variables.js";
+import {UpdateVariable} from "../Variables.js";
 import {runTools} from "/src/toolset.js";
 import {getRandomString} from "/src/utils/utils.js";
 import {USER_PROMPT, USER_PROMPT_ROLE} from "../../pluginApi.js";
 import {runSchemaRole} from "../JSONSchemaDemo.js";
+import {resolvePreset} from "/src/presets.js";
+import {markMessageDirty} from "/src/database.js";
 
 const ID = 'my/storyTurn';
+const GUIDELINE = '*动作* \"说话\" *-思考-* 叙述';
 
 // 假设最新消息为index 0
 // 1. [0, summaryDepth) 发送完整的 story 字段
@@ -50,46 +46,21 @@ const schema = {
 
 		location: {
 			type: "string",
-			//example: "闪金镇 - 黑铁酒馆"
 		},
 		date: {
 			type: "string",
 			description: "日期与时间",
-			//example: "光明历1234年5月6日 上午 7:08"
 		},
 
 		story: {
-			type: "array",
-			//description: "按先后顺序列出该回合内角色的对话和行为, dialogue 和 action 不同时为空",
-			minItems: 1,
-			items: {
-				type: "object",
-				properties: {
-					character: {
-						description: "角色名称",
-						anyOf: [{
-							const: "narrator"
-						}, {
-							type: "string"
-						}]
-					},
-					content: {type: "string", description: "描写文字 and/or 对话内容，使用 markdown"},
-					pose: {type: "string", description: "可选：角色的表情/动作"}
-				},
-				required: ["character", "content"],
-				additionalProperties: false
-			}
+			type: "string",
+			description: "正文"
 		},
 
 		summary: {
 			type: "string",
 			description: "200字以内描述本回合发生了什么"
 		},
-
-		/*variable_update_analysis: {
-			type: 'string',
-			description: `Describe which variables need update.`,
-		},*/
 
 		variables: {
 			type: "array",
@@ -109,7 +80,7 @@ Operation semantics:
 		suggested_choices: {
 			type: "array",
 			maxItems: 4,
-			description: "为{{user}}提供的选项建议（对话或行动），对话用“”包裹，行动不包裹。",
+			description: "为{{user}}提供的选项建议（对话或行动），"+GUIDELINE,
 			example: ["拔出腰间的生锈铁剑，正面迎战无头骑士。", "“今天天气真不错，对吧？”"],
 			items: {
 				type: "string",
@@ -139,7 +110,8 @@ const sendAction = async (messages, prompt) => {
 
 	let schemaToLLM = schema;
 	let promptPrefix = '';
-	const enableThink = !!config.think;
+	const ps = await resolvePreset(unconscious(selectedConversation));
+	const enableThink = ps.reasoningEffortPath?.endsWith(',i') ? ps.reasoningBudget > 0 : ps.reasoningEffort !== 'off';
 	if (enableThink) {
 		//promptPrefix = "\n\n"+schema_.properties.reasoning.description;
 		schemaToLLM = structuredClone(schema);
@@ -154,9 +126,31 @@ const sendAction = async (messages, prompt) => {
 		content: prompt,
 		[USER_PROMPT]: `${schemaToPrompt(schemaToLLM, config.jsonSupport)}${promptPrefix}
 
-除非另有要求，角色使用中文进行对话
+### "story" format
 
-## 用户输入（*斜体* = OOC指令, "引号" = 说话, 文本 = 行为）
+Narration
+\`\`\`
+The city shows.
+\`\`\`
+
+Actions
+\`\`\`
+*He walked across the room and stared out the window.*
+\`\`\`
+
+Inner Thoughts
+\`\`\`
+*-I wonder what she's thinking.-*
+\`\`\`
+
+Dialogue
+\`\`\`
+Alex (Curious): "What do you see out there?"
+\`\`\`
+
+除非另有要求，使用中文进行对话
+
+## 用户输入（${GUIDELINE}）
 
 ${prompt}`
 	});
@@ -177,53 +171,31 @@ const onCompleted = async (conv, messages, assistantResponse) => {
 				arguments: JSON.stringify(item)
 			}
 		}));
-		assistantResponse.tool_responses = [];
+
+		const conv = unconscious(selectedConversation);
+		conv.variables ??= {};
+
+		// TODO 处理变量更新失败
 		await runTools(assistantResponse, {
-			...selectedConversation,
+			...conv,
 			tools: new Set(["UpdateVariable"])
 		}, true);
-	}
-
-	const userMessage = messages.at(-2);
-	if (userMessage.role === USER_PROMPT_ROLE) {
-		delete userMessage.prompt;
-		// 需要换一个对象才能让 keyFunc 更新
-		messages[messages.length - 2] = {
-			...userMessage,
-			role: 'user'
-		}
 	}
 };
 
 /**
  * 渲染函数
  * @param {import("unconscious").Reactive<Schema.StoryTurn>} val
- * @return {JSX.Element[]}
+ * @return {import("unconscious").Renderable}
  */
 const renderer = (val) => {
-	return [
+	return <div className="story">
 		<header>
 			<span>📍 {() => unconscious(val.location) || "加载中..."}</span>
 			<span>{() => unconscious(val.date) || "--"} 📅</span>
-		</header>,
-		<div className="story">
-			{$once(val.reasoning, () => <div className="reasoning">{val.reasoning}</div>)}
-			{$foreach(val.story, (item) => {
-				const elements = <>
-					{createReactiveMarkdown(<div className="dialogue"/>, item.content)}
-					<span className="action">{() => {
-						const pose = unconscious(item.pose);
-						return pose ? "("+pose+")" : null;
-					}}</span>
-				</>;
-
-				//const type = unconscious(item.character);
-				//if (type === "narrator") return <div className={"reasoning"}>{elements}</div>;
-				return <div className={"card"}>
-					<div className="character">{item.character}</div>
-					{elements}</div>;
-			})}
-		</div>,
+		</header>
+		{$once(val.reasoning, () => createReactiveMarkdown(<div className="reasoning md" />, val.reasoning))}
+		{createReactiveMarkdown(<div className="dialogue md"/>, val.story)}
 		<details className="footer" style={() => unconscious(val.summary) ? "" : "display:none"}>
 			<summary>小结</summary>
 			<div className="summary">{val.summary}</div>
@@ -232,15 +204,13 @@ const renderer = (val) => {
 					<span>{item.pointer} {item.operation} {() => JSON.stringify(unconscious(item).value)}</span>
 				))}
 			</div>
-		</details>,
-		$once(val.suggested_choices, () => <div className="choices" onClick.delegate{"button"}={({delegateTarget}) => {
+		</details>
+		{$once(val.suggested_choices, () => <div className="rp-choice" onClick.delegate{"button"}={({delegateTarget}) => {
 			sendAction(messages, delegateTarget.textContent);
 		}}>
-			{$foreach(val.suggested_choices, (item) => (
-				<button>{item}</button>
-			))}
-		</div>)
-	];
+			{$foreach(val.suggested_choices, (item) => <button>{item}</button>)}
+		</div>)}
+	</div>
 };
 
 /**
@@ -249,14 +219,15 @@ const renderer = (val) => {
  * @param {OpenAI.Message[]} output
  * @param {number} index
  * @param {number} length
- * @param {AiChat.Conversation} conversation
+ * @param {AiChat.Conversation} conv
  */
-const composer = (msg, output, index, length, conversation) => {
-	const {content, tool_calls, tool_responses} = msg;
+const composer = (msg, output, index, length, conv) => {
+	const {content, tool_calls} = msg;
 
 	if (content.suggested_choices) {
+		// TODO 删除深响应后这个操作不更新HTML了
 		delete content.suggested_choices;
-		$update(updateMessageUI);
+		markMessageDirty(msg);
 	}
 
 	// 删掉思考过程、变量更新等字段
@@ -268,7 +239,7 @@ const composer = (msg, output, index, length, conversation) => {
 
 	output.push({
 		role: "assistant",
-		tool_calls,
+		tool_calls: tool_calls?.map(({result, ...call}) => call),
 		content: JSON.stringify(data)
 	});
 
@@ -277,14 +248,14 @@ const composer = (msg, output, index, length, conversation) => {
 			output.push({
 				role: "tool",
 				tool_call_id: tool_calls[i].id,
-				content: tool_responses[i].content,
+				content: tool_calls[i].result.content,
 			});
 		}
 	}
 };
 
 // 注册渲染器
-registerSchemaMessageRole(ID, 'CraftRPG回合参考实现', renderer, composer, {
+registerSchemaMessageRole(ID, '结构化叙事 (参考实现)', renderer, composer, {
 	...schema,
 	required: [
 		"story",

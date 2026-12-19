@@ -9,7 +9,7 @@ import {resolvePreset} from "/src/presets.js";
  */
 const TaskCreate = {
 	name: 'TaskCreate',
-	description: 'Create a structured task for your current session, and obtain integer id for further `TaskUpdate` calls. This helps track progress, organize complex tasks, and demonstrate thoroughness.',
+	description: 'Create a tracked task for complex, multi-step work.',
 	parameters: {
 		type: 'object',
 		properties: {
@@ -56,7 +56,7 @@ const taskUpdate_title = {
  */
 const TaskUpdate = {
 	name: 'TaskUpdate',
-	description: 'Update a task in the task list. Call this IMMEDIATELY when a task\'s status actually changes: ' +
+	description: 'Update tracked task. Call this IMMEDIATELY when a task\'s status actually changes: ' +
 		"`in_progress` when starting work, `completed` when finishing. ",
 	parameters: {
 		type: 'object',

@@ -5,6 +5,7 @@ import {isLanAddress} from "/common/isLanAddress.js";
 import {loadingBlock, prettyError} from "../utils/utils.js";
 import {EVENT_BUS} from "../states.js";
 import {callPreviewImage} from "../utils/preview-bridge.js";
+import {detectImageBackground} from "../../common/imate.js";
 
 const whiteList = new Set([
 	"img.shields.io",
@@ -85,11 +86,15 @@ export function SafeImage({src, title = "", external, fs}) {
 					src={typeof url === 'string' ? url : url.toUrl()} title={title}
 					onLoad={() => {
 						state.value = "loaded";
-						url.revokeUrl?.()
+
+						// png 和 webp 后续看情况加
+						if (/\.svg$/i.test(url.name ?? url)) {
+							const bg = detectImageBackground(image);
+							if (bg) image.className = bg;
+						}
 					}}
 					onError={() => {
 						state.value = "error";
-						url.revokeUrl?.();
 					}}
 					onClick={() => callPreviewImage(url)}
 				/>;

@@ -4,8 +4,9 @@ import {EVENT_BUS} from "../states.js";
 import {debugSymbol} from "@roj234/shared";
 import {rep} from "@roj234/shared/objects";
 import {ALLOW_META} from "/backend/sync.js";
+import {migrate530_Local} from "/migrations/migrate530.idb.js";
 
-const [transaction, deleteDatabase] = IndexedDBAccess('AiChat', 11, (event) => {
+const [transaction, deleteDatabase] = IndexedDBAccess('AiChat', 12, (event) => {
 	const db = event.target.result;
 	const tx = event.target.transaction;
 
@@ -41,6 +42,7 @@ const [transaction, deleteDatabase] = IndexedDBAccess('AiChat', 11, (event) => {
 			cursor.continue();
 		};
 	}
+	if (oldVersion < 12) migrate530_Local(tx);
 });
 
 export {deleteDatabase};
@@ -146,7 +148,6 @@ export const searchMessages = keyword => {
 				if (messages.length > 0) {
 					messages.forEach(m => {
 						delete m.tool_calls;
-						delete m.tool_responses;
 						delete m.owner;
 					});
 

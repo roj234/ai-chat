@@ -3,7 +3,7 @@ import fs, {createWriteStream} from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {readBOM} from "/common/chardet.js";
-import iconv from "iconv-lite";
+import iconv from "@roj234/uconv";
 import {getToolchainPrompt, updateBash} from "./fs/checkToolchain.js";
 import {createTextFileEditHelper, GREP_MAX_COLUMNS, parseReadFooter} from "/common/fs-common.js";
 import {ACL} from "/common/ACL.js";
@@ -353,7 +353,7 @@ export async function registerFsRoutes(router, allowExec, dataPath) {
 			// readRaw 可能被浏览器直接访问
 			if (isJson) {
 				const code = stats.isDirectory() ? "EISDIR" : "ENOENT";
-				throw Object.assign(new HttpError(404, code+": "+filePath), { code, syscall: 'stat' });
+				throw Object.assign(new HttpError(stats.isDirectory() ? 403 : 404, code+": "+filePath), { code, syscall: 'stat' });
 			}
 			throw new HttpError(404,  `无法读取 ${filePath} (不存在或被占用)`);
 		}

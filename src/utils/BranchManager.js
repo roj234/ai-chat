@@ -81,10 +81,15 @@ function createBranchManager(conv, messages) {
 		return !next || next.parent;
 	};
 
-	let leaf = messages[conv.bm_leaf];
-	if (!leaf || !isLeaf(leaf)) {
-		conv.bm_leaf = (leaf = messages.at(-1))[INDEX];
-	}
+	// 当前路径的终点可以有后续分支，也可以是哨兵。
+	let leaf = messages[conv.bm_leaf] ?? messages.at(-1);
+	conv.bm_leaf = leaf[INDEX];
+
+	const childrenOf = (parent = leaf) => {
+		if (parent.role === 'fold') parent = messages[parent.end];
+		if (parent[CHILDREN]) return parent[CHILDREN].slice();
+		return isLeaf(parent) ? [] : [messages[parent[INDEX] + 1]];
+	};
 
 	/**
 	 * 删除/重排后更新 INDEX 并重算受影响的 parent 偏移
@@ -127,20 +132,7 @@ function createBranchManager(conv, messages) {
 	const deactivate = () => {
 		delete conv.bm_leaf;
 		for (const m of messages) delete m[CHILDREN];
-		updatePath();
-
-		// 不再真实禁用对象，否则很容易出问题，反正刷新了也会没
-		return;
-
-		delete messages[BRANCH_MANAGER];
-		if (import.meta.env.DEV)
-			delete conv[BRANCH_MANAGER];
-		path.length = 0;
-
-		// 不需要删除 [INDEX] 虽然可以删
-		messages.shift();
-		if (unconscious(reactiveMessages) === path)
-			reactiveMessages.value = messages;
+		// 不再真实删除对象，而是交给页面刷新，否则持有分支管理器引用的地方会爆炸。
 	};
 
 	const push_ = Array.prototype.push;
@@ -242,7 +234,9 @@ function createBranchManager(conv, messages) {
 	 * @param {number} index - 要切换到的分支下标（在 CHILDREN 数组中的索引）
 	 */
 	const switchBranch = (parent, index) => {
-		leaf = parent[CHILDREN][index];
+		const child = childrenOf(parent)[index];
+		if (!child) throwDOMException('找不到分支', FSE_NotFound);
+		leaf = child;
 		while (1) {
 			let next = leaf[CHILDREN]?.at(-1);
 			if (!next && isLeaf(leaf)) break;
@@ -254,8 +248,9 @@ function createBranchManager(conv, messages) {
 	/**
 	 * @param {AiChat.Message} from
 	 * @param {AiChat.Message} [to]
+	 * @param {boolean} [selectSibling] 手动删除时切换分支，pop 时停在父节点
 	 */
-	const remove = (from, to) => {
+	const remove = (from, to, selectSibling = true) => {
 		if (from.role === 'fold') from = messages[from.start];
 		if (to?.role === 'fold') to = messages[to.start];
 
@@ -295,37 +290,27 @@ function createBranchManager(conv, messages) {
 		const inUse = _updateIndices(bak);
 
 		if (to != null) {
-			if (!inUse) deactivate();
-			else initBranchArray(messages);
-			return;
-		}
-
-		try {
+			initBranchArray(messages);
+		} else {
+			leaf = parent;
 			const siblings = parent[CHILDREN];
 			if (siblings) {
 				const idx = siblings.indexOf(from);
 				siblings.splice(idx, 1);
-
 				const length = siblings.length;
-				if (length) {
+				if (selectSibling && length) {
 					switchBranch(parent, Math.min(idx, length-1));
-
-					if (length === 1 && siblings[0][INDEX] === parent[INDEX]+1) {
-						delete parent[CHILDREN];
-					}
-					return true;
 				}
 
-				delete parent[CHILDREN];
+				if (!length || (length === 1 && siblings[0][INDEX] === parent[INDEX]+1)) {
+					delete parent[CHILDREN];
+				}
 			}
-
-			leaf = parent;
-			conv.bm_leaf = parent[INDEX];
-		} finally {
-			if (!inUse) deactivate();
+			conv.bm_leaf = leaf[INDEX];
 		}
 
-		return !inUse;
+		// 即使只剩一条线性历史，也要记住停在中途的游标。
+		if (!inUse && leaf === messages.at(-1)) deactivate();
 	};
 
 	const path = [];
@@ -334,7 +319,7 @@ function createBranchManager(conv, messages) {
 		get owner() { return conv; },
 		get raw() { return messages; },
 		setLeaf(leaf1) {
-			leaf = leaf1;
+			leaf = leaf1.role === 'fold' ? messages[leaf1.end] : leaf1;
 			conv.bm_leaf = leaf[INDEX];
 			updatePath();
 		},
@@ -352,11 +337,8 @@ function createBranchManager(conv, messages) {
 		pop() {
 			const last = path.at(-1);
 			if (last) {
-				if (remove(last)) {
-					if (messages[0] === SENTRY) updatePath();
-				} else {
-					Array.prototype.pop.apply(path);
-				}
+				remove(last, undefined, false);
+				Array.prototype.pop.call(path);
 				return last;
 			}
 		},
@@ -445,6 +427,7 @@ function createBranchManager(conv, messages) {
 			branchAt(parent, message);
 			updatePath();
 		},
+		childrenOf,
 		switchBranch(parent, index) {
 			switchBranch(parent, index);
 			updatePath();
@@ -549,8 +532,8 @@ function createBranchManager(conv, messages) {
 			}
 
 			const inUse = messages.some(m => m.parent != null || m.foldGroup != null);
-			if (!inUse) deactivate();
-			else updatePath();
+			if (!inUse && leaf === messages.at(-1)) deactivate();
+			updatePath();
 
 			return folded;
 		},

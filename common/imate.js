@@ -420,3 +420,44 @@ export const compressImage = async (blob, cfg) => {
 		quality -= 0.05;
 	}
 };
+
+/** @type {OffscreenCanvasRenderingContext2D} */
+let ctx;
+
+/**
+ *
+ * @param {CanvasImageSource} image
+ * @return {string | void}
+ */
+export const detectImageBackground = image => {
+	const size = 64;
+	ctx ??= new OffscreenCanvas(size, size).getContext("2d", {
+		willReadFrequently: true
+	});
+
+	ctx.drawImage(image, 0, 0, size, size);
+
+	const data = ctx.getImageData(0, 0, size, size).data;
+
+	let light = 0;
+	let dark = 0;
+	let weight = 0;
+
+	for (let i = 0; i < data.length; i += 4) {
+		const a = data[i + 3] / 255;
+		if (a < 0.05) continue;
+
+		const luminance = (
+			data[i] * 0.2126 +
+			data[i + 1] * 0.7152 +
+			data[i + 2] * 0.0722
+		) / 255;
+
+		light += a * Math.abs(1 - luminance);
+		dark += a * Math.abs(0.1 - luminance);
+		weight += a;
+	}
+
+	if (!weight || Math.abs(light - dark) / weight < 0.12) return;
+	return light > dark ? 'light' : 'dark';
+};

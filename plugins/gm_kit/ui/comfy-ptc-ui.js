@@ -28,7 +28,7 @@ JS_HOST_MODULES['@host/comfy'] = (conv, ctx, onEnded) => ({
 		if (!promptId) return;
 
 		const cbs = (ctx[PTC_UI_STATE] ??= {})[promptId] ??= (() => {
-			const ptc = (ctx.delegatedCalls ??= { tool_calls: [], tool_responses: [] });
+			const ptc = (ctx.delegatedCalls ??= []);
 
 			const startTime = Date.now();
 
@@ -67,20 +67,20 @@ JS_HOST_MODULES['@host/comfy'] = (conv, ctx, onEnded) => ({
 				</div>
 			</div>;
 
-			ptc.tool_calls.push({
-				function: {
-					name: PTC_UI_ID,
-					arguments: JSON.stringify({ id: promptId })
-				},
-				[BY_PTC]: true
-			});
 			const tr = {
 				time: startTime,
 				success: true,
 				content: "",
 				[PTC_DOM]: dom
 			};
-			ptc.tool_responses.push(tr);
+			ptc.push({
+				function: {
+					name: PTC_UI_ID,
+					arguments: JSON.stringify({ id: promptId })
+				},
+				[BY_PTC]: true,
+				result: tr
+			});
 
 			updateMessageIf(conv);
 			return (ev) => {

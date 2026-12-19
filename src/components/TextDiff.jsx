@@ -87,9 +87,9 @@ export const TextDiff = ({ start, diff, filename = '' }) => {
 			return (type === 'hunk'
 				? <div className={"line hunk"}>{text}</div>
 				: <div className={'line ' + type}>
-					<span className={"no"}>{(line ? line + " " : "") + TYPE_STR_MAP[type]}</span>
-					{html ? <span className={"text"} dangerouslySetInnerHTML={html}/> :
-						<span className="text">{text}</span>}
+					<span className="no">{(line ? line + " " : "") + TYPE_STR_MAP[type]}</span>
+					{html ? <span className="-text" dangerouslySetInnerHTML={html}/> :
+						<span className="-text">{text}</span>}
 				</div>);
 		}
 	});
@@ -130,7 +130,7 @@ export const HighlightBox = ({ start = 1, code, filename = '' }) => {
 		renderer: ({html, text}, line) => {
 			return <div className={'line'}>
 				<span className={"no"}>{(line+start) > 0 && (line+start) + " "}</span>
-				{html ? <span className={"text"} dangerouslySetInnerHTML={html}/> : <span className="text">{text}</span>}
+				{html ? <span className="-text" dangerouslySetInnerHTML={html}/> : <span className="-text">{text}</span>}
 			</div>;
 		}
 	});

@@ -17,9 +17,11 @@ import "./ui/inline-widget.js";
 import "./ui/gm-tts.js";
 import "./ui/gm-fx.js";
 import "./ui/gm-audio.js";
+import "./ui/gm-director.ts";
 
 // 这个之后会真正的合并然后删除，现在依然是保留实验性用途
 import "./schema/StoryTurn.js";
+import {GLOBAL_SETTINGS} from "../../src/settings.js";
 
 const ID = "GMToolkit";
 
@@ -130,3 +132,16 @@ MessageRoles[ID] = {
 		return copy;
 	}
 }
+
+GLOBAL_SETTINGS.push({
+	id: "renderCPS",
+	_tab: "tools",
+	name: "（实验性）导演播放速度（字/秒）",
+	title: "仅用于开启多媒体生成的会话正文。",
+	type: "number",
+	min: 1,
+	max: 300,
+	step: 1,
+	default: 24,
+	inline: true
+},);

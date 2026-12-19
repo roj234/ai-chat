@@ -1,9 +1,9 @@
 import {debugSymbol} from "unconscious";
 import {EditableMessageRoles, EVENT_BUS, MessageRoles} from "/src/states.js";
-import "./RemoteFSEvent.css";
 import {HighlightBox} from "/src/components/TextDiff.jsx";
 import {JsonEditor} from "/src/components/JsonEditor.jsx";
 import {escapeHtmlAttr} from "@roj234/shared/strings";
+import "./RemoteFS_ProcessExit.css";
 
 export const PROCESS_EXIT_ROLE = 'process-exit';
 const MERGER = debugSymbol("SyntheticMessage");
@@ -47,39 +47,27 @@ MessageRoles[PROCESS_EXIT_ROLE] = {
 				}
 
 				if (!event) {
-					return <details className="process-exit-card">
-						<summary className="-header">
-							<div className="-left">
-								<span className="-pid">#{item.pid}</span>
-								<span className="ellipsis">服务重启.</span>
-							</div>
-							<div className="-right">
-								<span className="-code error">???</span>
+					return <details className="pe-card">
+						<summary className="-header -nc">
+							<div className="-l ellipsis">
+								进程 <span className="text">#{item.pid}</span> <span title="文件服务重启">大概<sup>*</sup></span>已终止
 							</div>
 						</summary>
 					</details>;
 				}
 
 				const hasLog = !!event.log;
-				return <details className="process-exit-card">
-					<summary className="-header">
-						<div className="-left">
-							<span className="-pid">#{item.pid}</span>
-							<span className="ellipsis">{event.message || "进程已退出."}</span>
+				return <details className="pe-card">
+					<summary className={"-header -h" + (hasLog ? "" : " -nc")}>
+						<div className="-l ellipsis">
+							进程 <span className="text">#{item.pid}</span> {event.message || "已退出"} <span style={"color:var(--"+(event.code === '0x0' ? "ok" : "error")+")"}>({event.code.slice(2)})</span>
 						</div>
-						<div className="-right">
-							<span className="-elapsed"><i className="ri-time-line"/>{(event.duration/1000).toFixed(2)}s</span>
-							<span className={"-code "+(event.code === '0x0' ? "ok" : "error")}>{event.code}</span>
-							{hasLog && <svg className="-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-								  stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-								<polyline points="6 9 12 15 18 9"></polyline>
-							</svg>}
-						</div>
+						<div className="-r">{(event.duration/1000).toFixed(2)}s</div>
 					</summary>
 
 					{hasLog && <div className="-body">
 						<div className="-logs-header">
-							<span>最后50行输出</span>
+							<span>{event.logFile ? '最后 50 行输出' : '输出'}</span>
 							{event.logFile && <button className="ri-file-3-line ghost" onClick={() => {
 								EVENT_BUS.post(['viewFile'], event.logFile);
 							}}>打开日志

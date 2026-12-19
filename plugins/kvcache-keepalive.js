@@ -3,7 +3,15 @@ import {$cleanup, $computed, $state, $update, unconscious} from "unconscious";
 import {closeMenu, openMenu, showToast} from "/src/components/Layer.js";
 import {DI, DID_INPUT_BOX_POSITION, onLoad} from "/src/hooks.js";
 import {GLOBAL_SETTINGS} from "/src/settings.js";
-import {EVENT_BUS, isUserMessage, LOCKED, messages, selectedConversation, VID_FAKE_LAST_USER} from "../src/states.js";
+import {
+	EVENT_BUS,
+	finishReasonOf,
+	isUserMessage,
+	LOCKED,
+	messages,
+	selectedConversation,
+	VID_FAKE_LAST_USER
+} from "../src/states.js";
 import {debugSymbol} from "@roj234/shared";
 import {resolvePreset} from "/src/presets.js";
 import {getImmediateMessages, getMessages} from "/src/database.js";
@@ -187,7 +195,7 @@ onLoad(() => {
 		}
 
 		const last = getImmediateMessages(conv).at(-1);
-		if (last.finish_reason !== 'stop') return;
+		if (finishReasonOf(last) !== 'stop') return;
 
 		// 网络延迟
 		const networkDelay = Math.max(0, last.time - conv[LOOP_START]);

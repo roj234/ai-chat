@@ -6,7 +6,6 @@
     border: 1px solid var(--tc-border);
     background: var(--tc-bg);
     border-radius: var(--border-radius-sm);
-    position: relative;
 
     transition: background 0.1s ease, border 0.1s ease;
 
@@ -14,26 +13,21 @@
         margin-left: 2ch;
     }
 
-    & .tool-header {
-        padding: 0 10px;
-        gap: 8px;
-        display: flex;
-        font-size: 13px;
-        align-items: baseline;
-
+    & > .tool-header {
         & > .-title {
             flex: 1;
             display: flex;
-            padding: 4px 0;
+            align-items: center;
             gap: 8px;
-        }
+            color: var(--text);
 
-        & svg.icon {
-            width: 16px;
-            height: 16px;
+            &.ellipsis {
+                display: block;
+            }
         }
+        & .execution-time:empty { display: none; }
+        & svg.icon { width: 16px; height: 16px; }
     }
-
     & .tool-body {
         padding: 0 10px 8px 10px;
     }

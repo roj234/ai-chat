@@ -1,63 +1,26 @@
 ---
-name: 'wait-guide'
-description: "Handle asynchronous event (e.g. dev server started) immediately and no pooling."
+name: wait-guide
+description: "Use parallel Wait to avoid polling when waiting for background processes, asynchronous events or Windows window."
 ---
 
-# 等待
+# 等待事件
 
-等待的成本不是时间，是钱：每调用一次模型，整个上下文就要重新发一遍。所以正确形态永远是**一次调用阻塞到事件发生**，而不是醒来 N 次。
+`Shell` / `Spawn` 运行超过 30 秒会自动转后台，退出时发送通知。命令启动后，还有独立工作就先做；下一步依赖结果时再用 `Wait`。若启动后就要等，可并行调用：
 
-## 规则
-
-- `Shell`/`Spawn` 会在运行几十秒后自动转后台。
-- 后台进程退出时，会发送一条进程退出通知，你会被自动唤醒。**这就是通知机制，不需要轮询。**
-- 等待事件时，不要用 sleep，而是**同时**运行命令和 `Wait`，命令只需要执行一次，它会在结束之后通知。
-- `Wait` 超时两次后，如果你认为任务所需的时间远超 10 分钟，那么直接停，回复：“我等等它”，**不要调用任何工具**。
-
-## 不要
-
-- `sleep 10` 之后检查好了没。十次检查就是十份缓存读取，是等待这件事里唯一真正昂贵的部分。
-
-## 示例
-
-```bash
-# 服务已在别处用 background: true 起好了，这里一条命令阻塞到它真的能连上（通常几秒）
-until curl -sf -o /dev/null http://127.0.0.1:5173/; do sleep 0.3; done; echo ready
+```text
+Spawn {program: "npm", arguments: ["run", "build"], background: true}
+Wait {duration: 300, label: "等构建"}
 ```
 
-```bash
-# 等构建产物写完（存在且非空）
-until [ -s dist/index.js ]; do sleep 0.2; done; echo built
+`duration` 是本次等待的上限（秒）。收到消息会提前返回，核对事件来源、进程 PID 和退出码。超时只表示这次等待结束，不代表任务失败。根据任务期限决定继续等待还是向用户报告进度。
+
+服务就绪不是进程退出，不触发事件。等服务就绪时，使用就绪后退出的检查脚本，一次调用等到结果，避免模型反复检查。
+
+## Windows 窗口
+
+```js
+RunJS({scriptPath: "~/skills/aint-wait/watch-window.js", argv: ["--title", "记事本"], timeout: 60})
 ```
 
-```bash
-# 等测试在日志里打印出结论，命中即返回，不浪费轮次
-npm test > test.log 2>&1 & tail -f test.log | grep -m1 -E "passed|failed"
-```
-
-```
-# 长任务：起后台同时 Wait
-RunProgram {program: "npm", arguments: ["run", "build"], background: true}
-Wait {duration: 120, label: "等构建"}
-```
-
-`duration` 是安全上限而不是预测时长，给宽一点没成本——退出通知会提前把你叫醒。
-
-没有 `until`/`curl` 时：
-
-```powershell
-while (!(Test-Path dist\index.js)) { Start-Sleep -Milliseconds 200 }
-```
-
-## 等 GUI 窗口（仅 Windows）
-
-这个方案适用于较为复杂的轮询场景，无法用一行 bash 表达：写成脚本，让代码替你轮询。  
-编写这种脚本，请使用 `ptc` 隐藏技能。
-
-```
-RunJS({path: "~/skills/aint-wait/watch-window.js", argv: ["--title", "记事本"], timeout: 60})
-```
-
-- `--title`（子串）/ `--hwnd` / `--process`（子串）至少给一个；`--state appeared|missing|foreground`，默认 `appeared`
-- `--list` 只枚举一次，看看现在有哪些窗口
-- `timeout` 不要设置的太小
+- 用 `--list` 枚举当前窗口；等待时至少指定一个筛选条件：`--title`、`--process`（均按子串匹配）或 `--hwnd`。
+- `--state` 可选 `appeared`（默认）、`missing`、`foreground`。

@@ -1,4 +1,4 @@
-import {ThinkBlock} from "./ThinkBlock.jsx";
+import {CollapsedMarkdown, ThinkBlock} from "./ThinkBlock.jsx";
 import {ToolCallCard} from "./ToolCallCard.jsx";
 import {
 	$cleanup,
@@ -15,7 +15,7 @@ import {
 	unconscious
 } from "unconscious";
 import {formatDate, formatSize, prettyTime} from "unconscious/common/Utils.js";
-import {copyCodeEventHandler, renderMarkdownToElement, renderMarkdownToString} from "../markdown/markdown.js";
+import {copyCodeEventHandler, createMarkdownWidget, renderMarkdownToString} from "../markdown/markdown.js";
 import {
 	abortCompletion,
 	auxKeyboardOnly,
@@ -25,6 +25,7 @@ import {
 	CURRENT_EDITING,
 	EditableMessageRoles,
 	EVENT_BUS,
+	finishReasonOf,
 	LOG_CACHE,
 	MessageCopyHandler,
 	MessageRoles,
@@ -33,6 +34,7 @@ import {
 	PROGRESS_KIND,
 	PROGRESS_VALUE,
 	selectedConversation,
+	STREAM_SIGNAL,
 	updateMessageUI
 } from "../states.js";
 import {submitUserChatMessage} from "../api-request.js";
@@ -118,11 +120,13 @@ const createBlobDisplay = (blob, className, changer, kind) => {
 // region AiChat.ResponseContentPart[] 的生成和渲染函数
 /**
  *
- * @param {AiChat.AssistantMessage} m
+ * @param {AiChat.MessageListItem} m
  * @return {AppendObserver}
  */
 const chunkRenderer = m => {
 	const currentKeys = new NestedMap();
+	m.k = new WeakRef(currentKeys);
+
 	return $foreach(m.content, (item) => {
 		switch (item.type) {
 			default: {
@@ -142,7 +146,7 @@ const chunkRenderer = m => {
 			case "tools_header": {
 				const icon = <i aria-hidden />;
 				const label = <span />;
-				const elapsed = <span className="white" />;
+				const elapsed = <span className="text" />;
 				const node = <div className="timeline-divider">
 					<button onClick={() => {
 						const data = node[LATEST_OBJ];
@@ -171,13 +175,16 @@ const chunkRenderer = m => {
 					icon.className = (done ? "ri-checkbox-circle-fill" : "spinner");
 					label.textContent = done ? "已完成" : "处理中";
 					node.classList.toggle("done", done);
+
+					const open = !!item.openKey[CTC_GROUP_OPEN];
+					node.firstElementChild.title = open ? '收起执行过程' : '展开执行过程';
 					paint();
 				})(node, item);
 				return node;
 			}
 			case "tool_group": {
-				const rounds = <span className="white" />;
-				const elapsed = <span className="white" />;
+				const rounds = <span className="text" />;
+				const elapsed = <span className="text" />;
 				const node = <div className="timeline-divider tool-group">
 					<button onClick={() => {
 						const data = node[LATEST_OBJ];
@@ -191,7 +198,7 @@ const chunkRenderer = m => {
 					node[LATEST_OBJ] = item;
 					const open = !!item.openKey[CTC_GROUP_OPEN];
 					node.classList.toggle("open", open);
-					node.firstElementChild.title = open ? "收起工具调用" : "展开工具调用";
+					node.firstElementChild.title = open ? '收起执行过程' : '展开执行过程';
 					rounds.textContent = item.rounds;
 					elapsed.textContent = formatElapsed(item.time);
 				})(node, item);
@@ -252,15 +259,22 @@ const chunkRenderer = m => {
 				if (Array.isArray(assistantKey)) assistantKey = assistantKey[0];
 				if (typeof text !== 'string') return createBlobDisplay(text, "ri-file-text-line");
 
-				const opt = { conversation: unconscious(selectedConversation) };
-				return config.pausePolicy === PP_UNATTENDED ? <details _key={assistantKey} className="md" onToggle.once={e => {
-					const self = e.currentTarget;
-					if (self.childNodes.length === 1) {
-						renderMarkdownToElement(self, item.text, opt);
-					}
-				}}>
-					<summary>已折叠 Markdown</summary>
-				</details> : renderMarkdownToElement(<div _key={assistantKey} className="md"/>, text, opt);
+				// FIXME List chunks are snapshots; subscribe to the actual part, not its spread copy.
+				const source = item.sourcePart ?? item;
+				if (assistantKey.partial) source[STREAM_SIGNAL] ??= $state(1);
+
+				const conversation = unconscious(selectedConversation);
+				const options = { conversation, signal: source[STREAM_SIGNAL], DSL: conversation?.callback };
+
+				const getText = () => source.text;
+				if (config.pausePolicy === PP_UNATTENDED) {
+					return <details onToggle.once={e => {
+						const self = e.currentTarget;
+						if (self.childElementCount === 1)
+							self.append(createMarkdownWidget(getText, options));
+					}}><summary>已折叠 Markdown</summary></details>;
+				}
+				return createMarkdownWidget(getText, options);
 			}
 			case "images":
 				if (isEditing(m.key)) {
@@ -282,12 +296,14 @@ const chunkRenderer = m => {
 				return <div className="gallery">{item.images.map(part => <BlobImage src={part.image_url.url} />)}</div>;
 			case "think":
 				return <ThinkBlock {...item} edit={isEditing(m.key)}/>;
+			case "cmd":
+				return <CollapsedMarkdown {...item} />;
 			case "tool":
 				return isEditing(item.message) ? <ToolCallEditor {...item} /> : <ToolCallCard {...item} />;
 			case "tool_ui":
-				const frozen = item.idx < messages.length - 1;
+				const message = item.message;
 				try {
-					return toolScriptRegistry[item.name].renderer(item.response, frozen, item.tool, messages[item.idx]);
+					return toolScriptRegistry[item.name].renderer(item.result, message !== messages.at(-1), item.tool, message);
 				} catch (e) {
 					return errorBlock(e, "工具UI渲染失败");
 				}
@@ -308,11 +324,11 @@ const chunkRenderer = m => {
 						}
 					}}>
 						<button data-step="-1" className="ri-play-reverse-fill" title="上一版本" disabled={() => item.current === 0 || unconscious(abortCompletion)}></button>
-						<span className="branch-count">{item.current+1} / {item.total}</span>
+						<span className="-count">{item.current+1} / {item.total}</span>
 						<button data-step="1" className="ri-play-fill" title="下一版本" disabled={() => item.current === item.total - 1 || unconscious(abortCompletion)}></button>
 					</div>);
 		}
-	}, chunkKeyFunc.bind(currentKeys,m), {
+	}, chunkKeyFunc.bind(null,m), {
 		onReuse: ReuseDelegator,
 		currentKeys
 	});
@@ -325,6 +341,9 @@ const chunkRenderer = m => {
  * @param {AiChat.Message} message
  */
 const defaultRenderContent = (message, chunks, content) => {
+	const tools = message.tool_calls;
+	let toolCount = 0;
+
 	if (Array.isArray(content)) {
 		let images = [];
 
@@ -337,36 +356,79 @@ const defaultRenderContent = (message, chunks, content) => {
 					chunks.push({type: "images", images});
 					images = [];
 				}
-				chunks.push({
-					...chunk,
-					key: [message, i]
-				});
+
+				if (chunk.type === 'tools') {
+					collectToolChunks(tools, chunks, message, toolCount, toolCount += chunk.count);
+				} else if (chunk.type === 'think') {
+					chunks.push({ type: "think", think: chunk.think, message: chunk });
+				} else {
+					chunks.push({
+						...chunk,
+						sourcePart: chunk,
+						key: [message, i]
+					});
+				}
 			}
 		}
 
 		if (images.length) chunks.push({type: "images", images});
-	} else if (content || isEditing(message)) {
+	} else if (typeof content === 'string' && (content || isEditing(message))) {
 		chunks.push({
 			type: "text",
 			key: message,
 			text: content
 		});
 	}
+
+	if (tools) collectToolChunks(tools, chunks, message, toolCount);
 };
 
-const MAY_HIDE = debugSymbol("CanCollapse");
+const NOT_COLLAPSE = debugSymbol("DontCollapse");
+
+const collectToolChunks = (tools, chunks, message, j = 0, end = tools.length) => {
+	for (; j < end; j++) {
+		const tool = tools[j];
+		const result = tool.result;
+		const name = getToolName(result, tool);
+		const fn = toolScriptRegistry[name];
+		const artifact = fn?.artifact ?? '';
+
+		const mustKeep = result?.success == null || result[TOOL_IS_RUNNING];
+
+		chunks.push({
+			type: "tool",
+			delegated: !message,
+			tools,
+			idx: j,
+			message,
+			[NOT_COLLAPSE]: mustKeep || artifact.includes('i')
+		});
+		if (fn?.renderer && result && (null != fn.interactive || result.time) && getToolParameters(result, tool, true)) {
+			chunks.push({
+				type: "tool_ui",
+				name,
+				tool,
+				result,
+				message,
+				[NOT_COLLAPSE]: mustKeep || artifact.includes('o')
+			});
+		}
+
+		const scriptTools = result?.delegatedCalls;
+		if (scriptTools) collectToolChunks(scriptTools, chunks);
+	}
+};
 
 /**
  * @param {AiChat.Message} message
  * @param {AiChat.ResponseContentPart[]} chunks
  * @param {number} index
  * @param {AiChat.Message[]} messages
- * @param {boolean} [__isPTC]
  */
-const chunkGather = (message, chunks, index, messages, __isPTC) => {
-	let {think, content, tool_calls, error, finish_reason} = message;
+const chunkGather = (message, chunks, index, messages) => {
+	let {think, content, partial, error} = message;
 
-	if (think) chunks.push({ type: "think", think, message, [MAY_HIDE]: true });
+	if (think) chunks.push({ type: "think", think, message });
 
 	const role = message.role;
 	const renderContent = MessageRoles[role]?.renderContent;
@@ -374,7 +436,7 @@ const chunkGather = (message, chunks, index, messages, __isPTC) => {
 		renderContent(message, chunks, index, isEditing, messages, defaultRenderContent);
 	} else {
 		if (typeof content !== 'string' && !EditableMessageRoles.has(role)) {
-			if (!__isPTC) chunks.push({
+			chunks.push({
 				type: "error",
 				title: "不支持的角色",
 				error: message
@@ -384,53 +446,20 @@ const chunkGather = (message, chunks, index, messages, __isPTC) => {
 		}
 	}
 
-	if (tool_calls) {
-		for (let j = 0; j < tool_calls.length; j++) {
-			const tool = tool_calls[j];
-			const response = message.tool_responses[j];
-			const name = getToolName(response, tool);
-			const fn = toolScriptRegistry[name];
-			const artifact = fn?.artifact ?? '';
-
-			const mustKeep = response?.success == null || response[TOOL_IS_RUNNING];
-
-			chunks.push({
-				type: "tool",
-				delegated: __isPTC,
-				tool,
-				message,
-				idx: j,
-				[MAY_HIDE]: !mustKeep && !artifact.includes('i')
-			});
-			if (fn?.renderer && response && (null != fn.interactive || response.time) && getToolParameters(response, tool, true)) {
-				chunks.push({
-					type: "tool_ui",
-					name,
-					idx: index,
-					response,
-					tool,
-					[MAY_HIDE]: !mustKeep && !artifact.includes('o')
-				});
-			}
-
-			const scriptTools = response?.delegatedCalls;
-			if (scriptTools) chunkGather(scriptTools, chunks, -1, null, true);
-		}
-	}
-
 	if (!error) {
-		if (finish_reason === 'interrupt') error = "你中断了生成";
-		if (finish_reason === 'length') error = "达到最大输出长度";
+		if (partial === 'interrupt') error = "你中断了生成";
+		if (partial === 'length') error = "达到最大输出长度";
 	} else {
 		switch (error.name) {
 			case 'disconnect': error = '网络波动，试试点输入框的【继续】'; break;
 			case 'refusal': error = ('输出被内容审核拒绝\n'+error.message).trim(); break;
-			case 'early_stop': error = 'API错误\n连接在收到 finish_reason 前被服务端断开'; break;
+			case 'early_stop': error = 'API错误\n连接正常结束前被服务端断开'; break;
 			case 'network_error': error = `API错误 (${error.status})\n`+error.message; break;
 			case 'stream_error': error = `SSE流错误\n`+error.message; break;
 			case 'prompt_error': error = `系统提示词构造失败\n`+error.message; break;
-			case 'context_limit': error = `达到上下文限制\n`+error.usage+'/'+error.limit; break;
+			case 'context_limit': error = `上下文已满\n`+error.usage+'/'+error.limit; break;
 			case 'turn_limit': error = `达到最大轮数限制\n`+error.limit; break;
+			case 'illegal_tool_call': error = `非法工具调用\n目前未启用任何工具。您的提供商有问题`; break;
 			case 'cache_expired': error = '消息引用失效\n您的消息数组长度可能超过后端缓存限制，或后端并发对话数量过多\n您可在供应商配置中关闭【消息引用】或等待负载降低'; break;
 		}
 	}
@@ -443,7 +472,7 @@ const chunkGather = (message, chunks, index, messages, __isPTC) => {
  * @param {AiChat.AssistantMessage} message
  * @param {AiChat.ResponseContentPart} chunk
  */
-function chunkKeyFunc(message, chunk) {
+const chunkKeyFunc = (message, chunk) => {
 	const {key, type} = chunk;
 
 	const keys = [];
@@ -468,54 +497,35 @@ function chunkKeyFunc(message, chunk) {
 		case "progress": keys.push(chunk.data); break;
 		case "error": keys.push(type, chunk.error); break;
 		case "text": keys.push(chunk.text); break;
-		case "think": add(chunk.think.title ? [chunk.think.title, chunk.think.content] : chunk.think); break;
-		case "tool": keys.push(chunk.tool); break;
+		case "think": add(chunk.think); break;
+		case "cmd": add([chunk.title, chunk.text]); break;
+		case "tool": keys.push(chunk.tools[chunk.idx]); break;
 		case "tool_group": keys.push(type, chunk.openKey); break;
 		case "tool_ui": {
 			// 这里到底需要哪些字段，重构的我都忘了
-			const {response, time, name, idx} = chunk;
-			keys.push(response);
-			keys.push(time);
+			const {result, name, message} = chunk;
+			keys.push(result);
+			keys.push(result.time);
 
 			let kf;
 			if ((kf = toolScriptRegistry[name]?.keyFunc)) {
-				const has_successor = idx !== messages.length - 1;
-				kf(keys, response, has_successor, messages[idx]);
+				kf(keys, result, message !== messages.at(-1), message);
 				return keys;
 			} else {
-				keys.push(response.success);
+				keys.push(result.success);
 			}
 		}
 		break;
 		case "images": keys.push(chunk.images); break;
-		case "html": keys.push(chunk.html); break;
+		case "html": add(chunk.keys); break;
 	}
 
 	if (type === "text" || type === "think" || type === 'tool') {
 		if (isEditing(message.key)) keys.push(1);
 	}
 
-	// really tricky, right?
-	/** @type{string} */
-	const swapKey = chunk.swap;
-	if (swapKey && swapKey !== keys.at(-1)) {
-		const oldKey = keys.slice(0, -1);
-		oldKey.push(swapKey);
-
-		const node = this.get(oldKey);
-		if (node) {
-			if (type !== 'think' || node.open) {
-				this.delete(oldKey);
-				this.set(keys, node);
-			}
-		}
-
-		delete chunk.swap;
-	}
-
-	//console.log(chunk, " => ", keys);
 	return keys;
-}
+};
 //endregion
 //region 悬浮按钮处理
 
@@ -567,6 +577,8 @@ class MessageListItem {
 	index;
 	/** @type {number} */
 	//end_index;
+	/** @type {WeakRef<NestedMap>} */
+	k;
 
 	/**
 	 * @param {AiChat.Message} message
@@ -602,6 +614,16 @@ class MessageListItem {
 		}
 	}
 
+	syncLast() {
+		this.end_index = this.#list.length;
+
+		if (hasListener(this.#content)) {
+			this.#updateContent();
+		} else {
+			this.#dirty = true;
+		}
+	}
+
 	#updateContent() {
 		const messages = this.#list;
 		const ref = this;
@@ -627,10 +649,10 @@ class MessageListItem {
 				let lastTextPos = 1;
 				let lastMarkerPos = 1;
 				let lastContentfulMessage = message;
-				let lastCollapseGroup = message.content ? header : {type: "tool_group",};
+				let lastCollapseGroup = message.content.length ? header : {type: "tool_group", [NOT_COLLAPSE]: true };
 				let prevI = i;
 				if (lastCollapseGroup !== header) chunks.push(lastCollapseGroup);
-				let openAll = message[CTC_GROUP_OPEN] ??= messages[end_index - 1].finish_reason != null && messages[end_index - 1].finish_reason !== 'stop';
+				let openAll = message[CTC_GROUP_OPEN] ??= finishReasonOf(messages[end_index - 1]) != null && finishReasonOf(messages[end_index - 1]) !== 'stop';
 
 				for (;;) {
 					lastGroup = chunks.length;
@@ -639,18 +661,21 @@ class MessageListItem {
 					chunkGather(message, chunks, i, messages);
 
 					let {content, think} = message;
-					if (content || (i + 1 === end_index && end_index < messages.length)) {
+					if (
+						message.role === 'assistant'
+						&& (content.length || (i + 1 === end_index && end_index < messages.length))
+					) {
 						if (think) selfBegin++;
 						const self = chunks.splice(selfBegin);
 
 						lastCollapseGroup.rounds = i - prevI;
-						lastCollapseGroup.time = message.time - lastContentfulMessage.time;
+						lastCollapseGroup.time = Math.max(0, message.time - lastContentfulMessage.time);
 						if (lastCollapseGroup !== header)
 							lastCollapseGroup.openKey = message;
 
 						if (!message[CTC_GROUP_OPEN] || !openAll) {
 							const arr = chunks.splice(openAll ? lastMarkerPos : lastTextPos);
-							if (openAll) chunks.push(...arr.filter(c => !c[MAY_HIDE]));
+							if (openAll) chunks.push(...arr.filter(c => c[NOT_COLLAPSE]));
 						}
 
 						selfBegin = chunks.length;
@@ -667,7 +692,7 @@ class MessageListItem {
 								break;
 							}
 						}
-						chunks.splice(pos, 0, lastCollapseGroup = {type: "tool_group",});
+						chunks.splice(pos, 0, lastCollapseGroup = {type: "tool_group", [NOT_COLLAPSE]: true});
 						lastMarkerPos = pos;
 					}
 
@@ -686,7 +711,7 @@ class MessageListItem {
 				 * @param {AiChat.AssistantMessage} msg
 				 */
 				const endTimeOf = msg => {
-					if ('' === msg.finish_reason) return 0;
+					if ('' === finishReasonOf(msg)) return 0;
 					const start = msg.time ?? Date.now();
 					return start + (msg[LOG_CACHE]?.duration ?? 0);
 				};
@@ -699,20 +724,20 @@ class MessageListItem {
 			ref.model = message.model;
 			ref.end_index = i;
 
-			generationEnded = message.finish_reason !== '';
+			generationEnded = finishReasonOf(message) !== '';
 			ref[PINNED] = !generationEnded || isEditing(message);
 			if (!generationEnded) chunks.push({ type: "progress", kind: message[PROGRESS_KIND], data: message[PROGRESS_VALUE] });
 			// show token usage & billing
 			else {
 				getBranchChunk(messages, messages[ref.index], chunks);
 				// 手动添加的消息不显示usage
-				if (message.finish_reason) chunks.push({type: "usage"});
+				if (finishReasonOf(message)) chunks.push({type: "usage"});
 			}
 		} else {
 			chunkGather(message, chunks, i, messages);
 			getBranchChunk(messages, message, chunks);
 			// 自定义消息角色
-			if (message.finish_reason) chunks.push({type: "usage"});
+			if (finishReasonOf(message)) chunks.push({type: "usage"});
 
 			ref[PINNED] = isEditing(message);
 		}
@@ -736,8 +761,14 @@ class MessageListItem {
 						const type = curr.type;
 						if (type === prev.type) {
 							if (type !== 'tool') {
-								curr.swap = prev[type];
-								prev[type] = curr[type];
+								// “我知道这里不用更新，请听我的！”
+								const map = this.k.deref();
+								const oldKey = chunkKeyFunc(this, prev);
+								const node = map.get(oldKey);
+								if (node) {
+									map.delete(oldKey);
+									map.set(chunkKeyFunc(this, curr), node);
+								}
 							}
 							break;
 						}
@@ -767,6 +798,50 @@ function roleName(m) {
 	if (role === "system") return "系统";
 	if (role === "fold") return "上下文摘要";
 	return MessageRoles[role]?.name || msg.model || "AI";
+}
+
+const modelIcons = [
+	[/^chatgpt|gpt/i, 'ri-openai-fill'],
+	[/^claude/i, 'ri-claude-fill'],
+	[/^gemini/i, 'ri-gemini-fill'],
+	[/^deepseek/i, 'ri-deepseek-fill'],
+	[/^qwen/i, 'ri-qwen-ai-fill'],
+	[/^grok/i, 'ri-grok-ai-fill'],
+	[/^glm/i, 'ri-zhipu-ai-fill'],
+	[/^llama/i, 'ri-meta-fill'],
+	// 别打我
+	[/^kimi/i, 'ri-moon-fill'],
+	[/^minimax/i, 'ri-voiceprint-fill'],
+];
+
+function modelIcon(model) {
+	if (model) {
+		const name = model.slice(model.lastIndexOf('/') + 1);
+		for (const [pattern, icon] of modelIcons) {
+			if (pattern.test(name)) return icon;
+		}
+	}
+	return 'ri-sparkling-2-fill';
+}
+
+function roleIcon(msg) {
+	if (msg.label != null) return 'ri-price-tag-3-line';
+	switch (msg.role) {
+		case 'user': return 'ri-user-3-line';
+		case 'assistant': return modelIcon(msg.model);
+		case 'system': return 'ri-settings-3-line';
+		case 'fold': return 'ri-file-list-3-line';
+		default: return 'ri-notification-3-line';
+	}
+}
+
+function updateRoleTime(node, stamp) {
+	const full = stamp ? formatDate('Y-m-d H:i:s', stamp) : '';
+	const today = formatDate('Y-m-d');
+	const start = full.startsWith(today) ? 11 : full.startsWith(today.slice(0, 4)) ? 5 : 0;
+	const short = full.slice(start, 16);
+	if (node.title !== full) node.title = full;
+	if (node.textContent !== short) node.textContent = short;
 }
 
 const roleSelection = ["system", "user", "assistant"];
@@ -807,26 +882,59 @@ export function MessageList({messages, navBar }) {
 
 	function renderRole(item, allowEditRole) {
 		const msg = item.key;
-		return <div className={"role"}>
+		const time = <button className="time stroke" onClick.once={({target}) => (target.textContent = target.title)} />;
+		updateRoleTime(time, msg.time);
+		return <div className="role">
+			<i className={roleIcon(msg)} aria-hidden="true" />
 			{allowEditRole && isEditing(msg) && roleSelection.includes(msg.role) ? <select onChange={e => {
 				const role = msg.role = e.target.selectedOptions[0].value;
 				const isAssistant = role === 'assistant';
 				if (!isAssistant) {
 					delete msg.think;
 					delete msg.tool_calls;
-					delete msg.tool_responses;
 				}
 				vl.setItem(vl.findIndex(item), item);
 				$update(updateMessageUI);
 			}}>
 				{roleSelection.map(name => <option selected={msg.role === name} value={name}>{name}</option>)}
-			</select> : <b className={"stroke"}>{roleName(item)}</b>}
-			<span className='time stroke'>{msg.time && formatDate('Y-m-d H:i:s', msg.time)}</span>
-			<span className='spacer'></span>
+			</select> : <b className="stroke ellipsis" title={roleName(item)}>{roleName(item)}</b>}
+			{time}
+			<span className='spacer' />
 		</div>;
 	}
 
 	const editHandle = $state();
+
+	const canOperate = () => !unconscious(abortCompletion) && !reactiveConv[CURRENT_EDITING];
+
+	const backBtn = <button className="ghost" onClick={ev => {
+		const bm = unconscious(messages);
+		const children = bm.childrenOf?.();
+		const select = index => {
+			if (!canOperate() || bm !== unconscious(messages) || bm.childrenOf()[index] !== children[index]) return;
+			const old = [...bm];
+			bm.switchBranch(undefined, index);
+			switchBranch(old, bm, unconscious(reactiveConv));
+			$update(messages);
+		};
+		if (children.length === 1) return select(0);
+		openMenu(ev, branchAnchor.closest('.chat'), children.map((child, index) => {
+			const text = getTextContent(child)?.trim() || child.tool_calls?.[0]?.function?.name || roleName({key: child});
+			return {
+				label: (index + 1) + '. ' + text.slice(0, 30).replace(/\s+/g, ' ') + (text.length > 30 ? '…' : ''),
+				icon: roleIcon(child),
+				act: () => select(index)
+			};
+		}), true);
+	}} />;
+
+	const branchAnchor = <div className="-anchor" hidden>{backBtn}</div>;
+	$watch([messages, /*updateMessageUI, */abortCompletion], () => {
+		const bm = unconscious(messages);
+		const count = bm.childrenOf?.().length;
+		if ((branchAnchor.hidden = !count || !canOperate())) return;
+		backBtn.textContent = count === 1 ? '返回' : '返回下游（'+count+'）▾';
+	});
 
 	//region 悬浮按钮处理
 	/**
@@ -859,7 +967,7 @@ export function MessageList({messages, navBar }) {
 				if (!key.think) {
 					buttons.push(insertThinkBtn);
 				}
-				if (config.modalities.includes("tool") || key.tool_responses) {
+				if (config.modalities.includes("tool") || key.tool_calls) {
 					buttons.push(insertToolBtn);
 				}
 			}
@@ -923,16 +1031,19 @@ export function MessageList({messages, navBar }) {
 				}
 			}
 			break;
+			case "fork":
 			case "regen": {
-				if (!reactiveConv.bm_leaf) {
+				if (!canOperate()) return;
+				if (reactiveConv.bm_leaf == null) {
 					messages.value = msgs = enableBranches(reactiveConv);
 				}
 
 				/** @type {AiChat.BranchManager} */
 				const old = [...msgs];
-				msgs.setLeaf(msgs[self.index-1]);
+				const fork = overrideAction === 'fork';
+				msgs.setLeaf(fork ? message : msgs.parentOf(self.key));
 				switchBranch(old, msgs, conv);
-				submitUserChatMessage(true);
+				if (!fork) submitUserChatMessage(true);
 				$update(messages);
 			}
 			break;
@@ -945,11 +1056,11 @@ export function MessageList({messages, navBar }) {
 				const end = self.end_index || (self.index + 1);
 				if (end !== msgs.length) {
 					if (messages.slice(self.index, end).some(m => {
-						const resp = m.tool_responses;
+						const resp = m.tool_calls;
 						if (resp) {
 							for (let i = 0; i < resp.length; i++) {
 								try {
-									if (resp[i]?.time && toolScriptRegistry[createToolNameLookup(conv).get(m.tool_calls[i].function.name)]?.undo) {
+									if (resp[i].result?.time && toolScriptRegistry[createToolNameLookup(conv).get(m.tool_calls[i].function.name)]?.undo) {
 										return true;
 									}
 								} catch {
@@ -978,30 +1089,33 @@ export function MessageList({messages, navBar }) {
 			}
 			break;
 			case "think": {
-				message.think = {
+				const obj = {
 					title: "手动插入的思考",
 					content: "",
 					format: "rc"
 				};
+				if (!message.think) {
+					message.think = obj;
+				}/* else {
+					convertToParts(message).push({
+						type: 'think',
+						think: obj
+					});
+				}*/
 				$update(updateMessageUI);
 			}
 			break;
 			case "tool": {
-				if (!message.tool_calls) {
-					message.tool_calls = [];
-					message.tool_responses = [];
-				}
-				message.tool_calls.push({
+				(message.tool_calls ??= []).push({
 					id: "tc_"+getRandomString(8),
 					type: "function",
 					function: {}
 				});
-				message.tool_responses.push({});
 				$update(updateMessageUI);
 			}
 			break;
 			case "branch": {
-				if (!reactiveConv.bm_leaf) {
+				if (reactiveConv.bm_leaf == null) {
 					messages.value = msgs = enableBranches(reactiveConv);
 				}
 
@@ -1025,10 +1139,10 @@ export function MessageList({messages, navBar }) {
 				}
 
 				delete message.error;
-				const fr = message.finish_reason;
-				if (fr === 'error') message.finish_reason = 'stop';
+				delete message.partial;
 
 				reactiveConv[CURRENT_EDITING] = message;
+				branchAnchor.hidden = true;
 				self[PINNED] = true;
 
 				// 爷不管了，直接更新HTML
@@ -1104,7 +1218,12 @@ export function MessageList({messages, navBar }) {
 						buttonOnLeft(ev, 'edit2');
 					}},
 					{ sep: true },
-				]
+				];
+
+				if (!isLast) editRaw.unshift({
+					label: '从此处分支', icon: 'ri-git-pull-request-fill',
+					act: () => buttonOnLeft(ev, 'fork')
+				});
 
 				if (end_index && role === 'assistant') {
 					items.push(
@@ -1124,7 +1243,7 @@ export function MessageList({messages, navBar }) {
 				} else {
 					if (role === 'user' && !isLast) {
 						items.push(
-							{label: '编辑并重发', icon: "ri-git-fork-line", act: () => {
+							{label: '编辑并重发', icon: "ri-git-merge-fill", act: () => {
 								buttonOnLeft(ev, 'branch');
 							}},
 							{ sep: true },
@@ -1174,7 +1293,7 @@ export function MessageList({messages, navBar }) {
 			}
 			hoverElement = div;
 			updateButtons(item, buttons);
-		}} className={`msg ${msg.role}`} _identity={item}>
+		}} className={`msg ${msg.role}`} class:labeled={msg.label != null} _identity={item}>
 			{renderRole(item, true)}
 			{auxSmallScreen ? null : buttonDiv}
 			<div className="body">{chunkRenderer(item)}</div>
@@ -1190,10 +1309,10 @@ export function MessageList({messages, navBar }) {
 		keyFunc: (item) => item.key,
 		onReuse(node, item) {
 			const msg = item.key;
-			if (msg.role === "assistant" && msg === messages.at(-1) && msg.finish_reason === '') {
+			if (msg.role === "assistant" && msg === messages.at(-1) && finishReasonOf(msg) === '') {
 				const nodes = node.firstElementChild.children;
-				nodes[0].textContent = roleName(item);
-				nodes[1].textContent = formatDate('Y-m-d H:i:s', msg.time ?? null);
+				nodes[1].textContent = roleName(item);
+				updateRoleTime(nodes[2], msg.time);
 			}
 
 			if ((auxKeyboardOnly|auxMainlyTouch) || hoverElement?._identity === item) {
@@ -1262,11 +1381,10 @@ export function MessageList({messages, navBar }) {
 	}, [messages, updateMessageUI, editHandle]);
 	$watch(blocks, () => {vl.setItems(unconscious(blocks));});
 
-
 	return new AppendObserver(self => {
 		const wrapper = self.closest(".chat");
 		vl.attach(wrapper);
-		self.replaceWith(vl.dom);
+		self.replaceWith(vl.dom, branchAnchor);
 		if (navBar) createWaveNav(blocks, vl, wrapper);
 
 		wrapper.scrollToBottom = () => {
@@ -1277,5 +1395,6 @@ export function MessageList({messages, navBar }) {
 			});
 		};
 		wrapper.vl = vl;
+		wrapper.syncLast = () => blocks.at(-1).syncLast();
 	});
 }

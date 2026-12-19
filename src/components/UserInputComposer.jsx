@@ -23,7 +23,7 @@ import {getBlob, getMessages} from "../database.js";
 import {webviewUploadImage} from "/vendor/jsBridge.js";
 import {openRecorder} from "/plugins/voiceInput/Recorder.jsx";
 import {resolvePreset} from "../presets.js";
-import {cannotInsertAfter, injectMessages} from "../inject-message.js";
+import {deniesAppend, injectMessages} from "../inject-message.js";
 import {PendingMessageList} from "./PendingMessageList.jsx";
 import {DI, DID_INPUT_BOX_POSITION} from "../hooks.js";
 import {USER_PROMPT_ROLE} from "/plugins/pluginApi.js";
@@ -262,7 +262,7 @@ export const createUserInputComposer = (scroller) => {
 		const text = inputText.trim();
 		if (text) {
 			const m = messages.at(-1);
-			if (cannotInsertAfter(m)) {
+			if (deniesAppend(m)) {
 				const options = [];
 
 				if (!m.error && (await resolvePreset(conv)).canPrefill)

@@ -1,5 +1,4 @@
 // API request
-import {createMarkdownStream} from "./markdown/markdown.js";
 import {cloneNamed, getTextContent, prettyError, scrollMessagesToBottom} from "./utils/utils.js";
 import {setWakeLock} from "./utils/wakeLock.js";
 import {
@@ -7,7 +6,9 @@ import {
 	config,
 	CURRENT_EDITING,
 	EVENT_BUS,
+	finishReasonOf,
 	inputText,
+	isAssistantMessage,
 	lastScrollDirectionIsUp,
 	LOCKED,
 	LOG_CACHE,
@@ -21,24 +22,13 @@ import {
 	PROGRESS_VALUE,
 	runningConversations,
 	selectedConversation,
-	state,
 	updateConversationListUI,
 	updateConversationUI,
 	updateMessageUI,
 	VID_ASSISTANT_GENERATING
 } from "./states.js";
 import {getAvailableTools, runTools, TC_ERROR, TC_INTERRUPT, TC_NEED_INTERACTION, TC_SCHEMA_ERROR} from "./toolset.js";
-import {
-	$stampLock,
-	$state,
-	$update,
-	$watch,
-	AS_IS,
-	debugSymbol,
-	isReactive,
-	ONCE_EVENT,
-	unconscious
-} from "unconscious";
+import {$stampLock, $state, $update, $watch, debugSymbol, unconscious} from "unconscious";
 import failure from "../media/failure.js";
 import complete from "../media/complete.js";
 import {
@@ -60,23 +50,23 @@ import {createAntiSlopSampler} from "./anti-slop-sampler.js";
 import {openModal, showToast} from "./components/Layer.js";
 import {highlightJsonLike} from "./markdown/highlight.js";
 import {deepEntries, jsonEval} from "unconscious/common/json-schema-utils.js";
-import {applyDelta, jsonFetch, ORIGINAL_ERROR, sseFetch} from "/common/fetch-utils.js";
-import {base64DecodeToUint8Array} from "@roj234/shared/base64";
-import {DI_messageContainer, DI_messageVirtualList} from "./hooks.js";
+import {jsonFetch, ORIGINAL_ERROR, sseFetch} from "/common/fetch-utils.js";
+import {DI_messageContainer} from "./hooks.js";
 import {encodeObjects, objectIdentityHash} from "./utils/serialization.js";
 import {SHA256} from "unconscious/common/SHA256.js";
-import {DONT_PARSE_HTML_IN_THINKING, extractReasoningTextFromDetails} from "./components/ThinkBlock.jsx";
-import {LLM_COST_SCALE} from "/backend/sync.js";
-import {SP_CONNECT, SP_GENERATE, SP_PREFILL, SP_RETRY, SP_WAIT} from "./components/StatusPill_state.js";
+import OpenAILegacy, {DS_TITLE, extractOpenAIUsageMetrics} from "./protocols/openai-legacy.js";
+import {SP_CONNECT, SP_RETRY} from "./components/StatusPill_state.js";
 import {isLlamaCppBackend, PRESET_KVS_ID, resolvePreset} from "./presets.js";
 import {expandFolds} from "./utils/BranchManager.js";
 import {lockConversation, unlockConversation} from "./conversation-lock.js";
-import {abortable, randomUUID, sleep, throwDOMException} from "/common/pure-utils.js";
+import {abortable, PROMISE_CATCH, randomUUID, sleep, throwDOMException} from "/common/pure-utils.js";
 import {resolvePlaceholder} from "./utils/placeholder.js";
+import {__legacy_projectContent, createResponseWriter} from "./protocols/common.js";
 
 /**
  * @param {boolean} [loop]
  * @param {AiChat.Conversation} [conv]
+ * @param {boolean} [passive]
  * @return {Promise<void>}
  */
 export const submitUserChatMessage = async (loop, conv, passive) => {
@@ -111,7 +101,7 @@ export const submitUserChatMessage = async (loop, conv, passive) => {
 };
 
 const RETRY_COUNT = debugSymbol("RetryCount");
-const TITLE = debugSymbol("DeepSeek-Title");
+
 
 /**
  * @return {number}
@@ -190,97 +180,8 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 		//done: new Promise(r => finishCallback = r)
 	});
 
-	const markdownRendererOptions = { conversation };
-	let markdownRenderer = createMarkdownStream();
-	let updateCount = 0;
-	let lastDetails;
-	let forceRender;
-	let _waitingFor;
-
-	const roleId = conversation.roleId;
-	const schemaPreprocess = roleId ? s => "```"+roleId+"\n"+s : AS_IS;
-
-	const renderNow = (isThinking, obj, container) => {
-		const dist = distanceToBottom();
-		const content = obj.content;
-
-		try {
-			markdownRenderer(isThinking ? content : schemaPreprocess(content), container, isThinking ? DONT_PARSE_HTML_IN_THINKING : markdownRendererOptions);
-		} catch (e) {
-			console.error(e);
-			showToast("Markdown更新出错\n"+prettyError(e), 'error');
-		}
-
-		if (dist < 30 && !unconscious(lastScrollDirectionIsUp)) DI_messageContainer.vl.scrollTo(Number.MAX_SAFE_INTEGER);
-	};
-	const render = (message, force) => {
-		const isThinking = isReactive(message.think);
-		const obj = isThinking ? message.think : message;
-		const container = findStreamingContainer(isThinking, message);
-
-		if (!container) {
-			if (!obj.content) return;
-			_waitingFor = isThinking;
-			return true;
-		}
-
-		_waitingFor = 0;
-
-		if (!force || config.pausePolicy === PP_UNATTENDED) {
-			const details = container.closest("details:not([open])");
-			if (details) {
-				if (lastDetails == null) {
-					lastDetails = details;
-					forceRender = () => renderNow(isThinking, obj, container);
-					details.addEventListener("toggle", forceRender, ONCE_EVENT);
-					// 只在展开时解析思考块的markdown
-				}
-				return;
-			}
-
-			if (updateCount++) return;
-
-			requestAnimationFrame(() => {
-				const updateManyInOneFrame = updateCount;
-				updateCount = 0;
-				if (updateManyInOneFrame !== 1) {
-					renderNow(isThinking, obj, container);
-					if (updateManyInOneFrame < 0) markdownRenderer();
-				}
-			});
-		}
-
-		if (lastDetails) {
-			lastDetails.removeEventListener("toggle", forceRender);
-			forceRender = lastDetails = null;
-		}
-
-		renderNow(isThinking, obj, container);
-	};
-	const renderer = (type, message) => {
-		if (selectedConversation.id !== conversation.id) return;
-
-		switch (type) {
-			case MARKDOWN_APPEND:
-				// noinspection UnnecessaryLocalVariableJS
-				const flag = _waitingFor;
-				if (render(message) && _waitingFor !== flag) break;
-			return;
-			case MARKDOWN_END: {
-				if (updateCount) {
-					updateCount = -Infinity;
-				} else {
-					//render(message, true);
-					markdownRenderer();
-				}
-				if (null === message?.finish_reason) return;
-			}
-		}
-		$update(updateMessageUI);
-		if (distanceToBottom() < 30) scrollMessagesToBottom();
-	};
-
 	const isDisplaying = () => selectedConversation.id === conversation.id;
+
 	/** @type {AiChat.LLMRequestContext} */
 	const context = { isDisplaying };
 
@@ -293,6 +194,8 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 		}
 		oldValue = newValue;
 	});
+
+	const refreshLastMessage = () => isDisplaying() && DI_messageContainer.syncLast();
 
 	// 在流开始之前检查 LOCKED 状态
 	const writeProtect = conversation[LOCKED];
@@ -314,6 +217,15 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 			let lastRequest;
 
 			context.retry = () => {
+				const resumeId = conversation.resumeId;
+				if (resumeId) {
+					delete conversation.resumeId;
+					jsonFetch(resolveDBRelativeURL(cfg.endpoint)+"/abort/"+resumeId, {
+						key: cfg.accessToken,
+						method: 'POST'
+					}).catch(PROMISE_CATCH);
+				}
+
 				abort.value = new AbortController();
 				retryCount++;
 				lastRequest.then(attempt);
@@ -326,7 +238,7 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 					messages,
 					!cfg.disableTools,
 					unconscious(abort),
-					renderer,
+					refreshLastMessage,
 					context,
 					cfg
 				).then((result) => {
@@ -343,11 +255,6 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 			attempt();
 		});
 
-		if (lastDetails) {
-			lastDetails.removeEventListener("toggle", forceRender);
-			lastDetails = null;
-		}
-
 		if (!result) return result; // false
 
 		const [logItem, assistantMessage] = result;
@@ -361,15 +268,6 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 				// 要是同步服务的消息再也没传过来，那么，它也可以入库（当然，存在重复入库的可能性，但抢锁这种行为本身就不受保护）
 				assistantMessage[LOCKED] = true;
 			return 'interrupt';
-		}
-
-		if (roleId) {
-			try {
-				await MessageRoles[roleId].onCompleted(conversation, messages, cfg, logItem);
-			} catch (e) {
-				showToast(prettyError(e), 'error');
-			}
-			delete conversation.roleId;
 		}
 
 		let loopEndReason = logItem.finish_reason;
@@ -399,7 +297,7 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 			} else {
 				if (resumeId) {
 					assistantMessage.error = { name: 'disconnect' };
-					if (isDisplaying()) $update(updateMessageUI);
+					refreshLastMessage();
 				}
 			}
 
@@ -433,9 +331,18 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 		const hasPendingInput = () => config.pausePolicy >= PP_SUPERVISED && isDisplaying() && inputText.trim();
 		const tc = assistantMessage.tool_calls;
 
+		let errorMessage;
 		let toolTurnReached;
 		const turnLimit = cfg.maxToolTurns ?? 500;
+		tools:
 		if (tone === '' && !extraAction?.noTool && !hasPendingInput() && !(toolTurnReached = turnLimit && !(countAgenticTurns(messages_uc) % turnLimit))) {
+			if (!conversation.tools) {
+				loopEndReason = 'error';
+				assistantMessage.error ??= {name:'illegal_tool_call'};
+				refreshLastMessage();
+				break tools;
+			}
+
 			const timer = setTimeout(commitMessage, 2000);
 			addEventListener("beforeunload", commitMessage);
 
@@ -462,29 +369,25 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 				}
 			}
 
-			if (isDisplaying()) $update(updateMessageUI);
+			refreshLastMessage();
 		} else {
 			if (!isSuccess) {
 				notifyUser(conversation, "模型调用出错"+(assistantMessage.error ? '\n'+prettyError(assistantMessage.error) : ''), false);
 			}
 
 			if (tc) {
-				assistantMessage.tool_responses = tc.map(() => ({}));
+				tc.forEach(it => it.result = {});
 				// 因为走到这个分支我们一定要停，所以是ok时停
 				if (isSuccess) {
 					loopEndReason = 'limit';
 					if (toolTurnReached) {
-						messages.push({
-							role: "assistant",
-							finish_reason: 'error',
-							error: {name:'turn_limit',limit:turnLimit}
-						});
+						errorMessage = {name:'turn_limit',limit:turnLimit};
 					} else {
 						notifyUser(conversation, "请审查工具调用", false);
 					}
 				}
 
-				if (isDisplaying()) $update(updateMessageUI);
+				refreshLastMessage();
 			} else if (isSuccess) {
 				notifyUser(conversation, messages.at(-2)?.tool_calls ? "已完成工作" : "已生成回复", true);
 			}
@@ -492,14 +395,24 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 
 		const commitedDueToToolTimeout = promises.length;
 
+		const callback = conversation.callback;
+		if (callback) {
+			try {
+				await MessageRoles[callback].onCompleted(conversation, cfg, assistantMessage, logItem, messages);
+			} catch (e) {
+				showToast(prettyError(e), 'error');
+			}
+			delete conversation.callback;
+		}
+
 		const capture = extraAction?.capture;
 		if (capture) {
 			safelyRemoveLastMessage(messages, assistantMessage);
 		} else if ('error' !== loopEndReason && 'interrupt' !== loopEndReason) {
 			if (!conversation.title) {
-				if (logItem[TITLE]) {
-					setConversationTitle(conversation, logItem[TITLE], true);
-					delete logItem[TITLE];
+				if (logItem[DS_TITLE]) {
+					setConversationTitle(conversation, logItem[DS_TITLE], true);
+					delete logItem[DS_TITLE];
 				} else if (assistantMessage.content || messages_uc.length > 10) {
 					generateChatTitle(conversation, messages_uc, cfg);
 				}
@@ -508,12 +421,9 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 			const max = cfg.maxContext;
 			if (max && conversation.contextUsage >= max) {
 				loopEndReason = 'limit';
-				messages.push({
-					role: "assistant",
-					finish_reason: 'error',
-					error: {name:'context_limit',usage:conversation.contextUsage,limit:max}
-				});
+				errorMessage = {name:'context_limit',usage:conversation.contextUsage,limit:max};
 			}
+
 		}
 		if (isSuccess && hasPendingInput()) loopEndReason = 'pause';
 
@@ -521,8 +431,18 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 
 		commitMessage();
 		promises.push(EVENT_BUS.post(arr, conversation));
-		if (commitedDueToToolTimeout) {
+
+		if (commitedDueToToolTimeout || errorMessage) {
 			markMessageDirty(assistantMessage);
+
+			if (errorMessage) {
+				messages.push({
+					role: "assistant",
+					time: Date.now(),
+					error: errorMessage
+				});
+			}
+
 			promises.push(updateConversation(conversation, messages_uc));
 		}
 
@@ -586,7 +506,7 @@ const generateChatTitle = async (conversation, messages, config) => {
 	const simpleTitle = i >= 0 && i < 30 ? s1.slice(0, i) : s1.slice(0, Math.min(s1.length, 30));
 
 	if (!config.generateTitle) {
-		setConversationTitle(conversation, simpleTitle);
+		setConversationTitle(conversation, simpleTitle, true);
 		return;
 	}
 
@@ -645,7 +565,7 @@ Directly output title in JSON \` { "title": <conversation title> } \`, no explai
 			latency: now - start,
 			finish_reason: json.choices?.[0].finish_reason || 'error'
 		};
-		extractUsageMetrics(json, log);
+		extractOpenAIUsageMetrics(json, log);
 		appendBillingLog(log);
 
 		let content = json.choices?.[0].message?.content;
@@ -655,23 +575,6 @@ Directly output title in JSON \` { "title": <conversation title> } \`, no explai
 		console.error(err);
 		showToast("标题生成失败\n"+prettyError(err), 'error');
 		setConversationTitle(conversation, simpleTitle);
-	}
-};
-
-const MARKDOWN_APPEND = 2, MARKDOWN_END = 3;
-
-const findStreamingContainer = (think, message) => {
-	const loading = DI_messageVirtualList.lastElementChild?.querySelector(".body>.ai-status");
-	if (loading) {
-		let element = loading.previousElementSibling;
-		while (element?.matches('.tool-call')) element = element.previousElementSibling;
-		if (element) {
-			if (think) {
-				if (element.matches(".think.shimmer")) return element.children[1];
-			} else {
-				if (element.matches(".md") && element._key === message) return element;
-			}
-		}
 	}
 };
 
@@ -716,7 +619,7 @@ const forkAborter = parent => {
  * @param {AiChat.Message[] | import("unconscious").Reactive<AiChat.Message[]>} messages
  * @param {boolean=} toolChoice
  * @param {AbortController} abortCompletion
- * @param {function(type?: number, content?: any): void} onProgress - null: refresh, T=Think, C=Content, E=End
+ * @param {function(): void} refreshLastMessage - 刷新当前消息结构
  * @param {AiChat.LLMRequestContext} context
  * @param {Partial<AiChat.LocalPreset>} config
  * @return {Promise<false | [AiChat.BillingLog, AiChat.AssistantMessage]>}
@@ -724,7 +627,7 @@ const forkAborter = parent => {
 async function sendCompletionRequest(
 	conversation, messages,
 	toolChoice,
-	abortCompletion, onProgress,
+	abortCompletion, refreshLastMessage,
 	context, config
 ) {
 	let {
@@ -751,16 +654,16 @@ async function sendCompletionRequest(
 	block:
 	if (assistantMessage) {
 		delete assistantMessage.error;
-		assistantMessage.finish_reason = '';
+		assistantMessage.partial = 'generating';
 		markMessageDirty(assistantMessage);
-		onProgress?.();
+		refreshLastMessage?.();
 	} else {
 		assistantMessage = {
 			role: 'assistant',
 			content: '',
 			model: config.model,
 			id: VID_ASSISTANT_GENERATING,
-			finish_reason: ''
+			partial: 'generating'
 		};
 		if (resumableMessage) {
 			if (resumableMessage.parent != null) {
@@ -781,7 +684,7 @@ async function sendCompletionRequest(
 				onConfirm() {resolve();},
 				onCancel() {
 					resolve("取消操作");
-					onProgress?.();
+					refreshLastMessage?.();
 				},
 			});
 		})
@@ -789,7 +692,7 @@ async function sendCompletionRequest(
 
 	if (context.isDisplaying()) {
 		$update(updateMessageUI);
-		if (onProgress && distanceToBottom() < 30 && !unconscious(lastScrollDirectionIsUp)) {
+		if (refreshLastMessage && distanceToBottom() < 30 && !unconscious(lastScrollDirectionIsUp)) {
 			scrollMessagesToBottom();
 		}
 	}
@@ -797,7 +700,7 @@ async function sendCompletionRequest(
 	if (error) {
 		if (config.sound) failure();
 		assistantMessage.error = error;
-		assistantMessage.finish_reason = 'error';
+		delete assistantMessage.partial;
 		// 我应该持久化这种错误吗？
 		// if (assistantMessage.id === VID_) delete assistantMessage.id;
 		return false;
@@ -805,31 +708,15 @@ async function sendCompletionRequest(
 
 	/** @type {string} */
 	let finishReason;
-	/** @type {number} */
-	let firstPacketTime, localTimeDelta = 0;
 	/** @type {Partial<AiChat.BillingLog>} */
 	const log = { provider: (config.provider || new URL(resolveDBRelativeURL(config.endpoint)).host) };
-
-	let genImages = [];
-
-	let manualCoTCloseTag;
-	let thinkingPrefill;
-	let contentPrefill;
-	let thinkState;
-
-	const endThinking = () => {
-		thinkState.duration += (Date.now()+localTimeDelta) - thinkState.start;
-		delete thinkState.start;
-		delete thinkState.index;
-		thinkState = assistantMessage.think = unconscious(thinkState);
-	};
 
 	const progressKind = $state(SP_CONNECT);
 	const progressValue = $state({});
 	assistantMessage[PROGRESS_KIND] = progressKind;
 	assistantMessage[PROGRESS_VALUE] = progressValue;
 
-	onProgress?.();
+	refreshLastMessage?.();
 	const ac = forkAborter(abortCompletion);
 
 	/** @type {number} */
@@ -841,289 +728,70 @@ async function sendCompletionRequest(
 		else lastActivityTO = lastActivity;
 	}, config.readTimeout * 1000);
 
+	const legacyClock = {};
+	const writer = createResponseWriter(assistantMessage, {
+		progress: progressValue,
+		refresh: refreshLastMessage,
+		clock: legacyClock
+	});
+
+	const parser = OpenAILegacy(assistantMessage, config, log, writer, {
+		// 问题：这些字段要改
+		progressKind, progressValue,
+		previousTime: () => messages.at(-2)?.time,
+		cache: hashes => setMessageCacheState(conversation, messages, hashes, true),
+		refresh: () => refreshLastMessage?.(),
+		sample: chunk => context.antiSlop?.sample(chunk, assistantMessage),
+		usage(tokens) {
+			if (Number.isFinite(tokens)) conversation.contextUsage = tokens;
+			else delete conversation.contextUsage;
+		},
+		resume(id, resumable) {
+			legacyClock.delta = resumable.now - Date.now();
+			legacyClock.duration = resumable.ft == null ? 0 : (resumable.re ?? resumable.now) - resumable.ft;
+
+			if (!resumable.end && null != conversation.id) {
+				conversation.resumeId = id;
+				const resumeParent = assistantMessage.parent;
+				if (resumeParent != null) conversation.resumeParent = resumeParent;
+				updateConversation(conversation, assistantMessage.id > 0 ? null : unconscious(messages));
+			} else {
+				delete conversation.resumeId;
+				delete conversation.resumeParent;
+			}
+		}
+	});
+
 	// Request
 	try {
-		let resumable, refuseText = '';
+		let resumable;
 
 		await sseFetch(url, {
 			...data,
 			key: config.accessToken,
 			signal: ac.signal
 		}, (json, messageType) => {
-			if (config.logSSE) console.log("chunk", json);
-
 			const res = json.resumable;
 			if (res) resumable = res;
 
-			if (!log.request_id) {
-				const acCacheCreation = json.new_cached;
-				if (acCacheCreation) {
-					setMessageCacheState(conversation, messages, acCacheCreation, true);
-					return;
-				}
-
-				progressKind.value = SP_WAIT;
-
-				const {id, model} = json;
-
-				onProgress?.();
-
-				log.request_id = id;
-				log.model = assistantMessage.model = model;
-
-				firstPacketTime = Date.now();
-				if (resumable) {
-					if (!resumable.end && null != conversation.id) {
-						conversation.resumeId = id;
-						const resumeParent = assistantMessage.parent;
-						if (resumeParent != null) conversation.resumeParent = resumeParent;
-						updateConversation(conversation, assistantMessage.id > 0 ? null : unconscious(messages));
-					} else {
-						delete conversation.resumeId;
-						delete conversation.resumeParent;
-					}
-
-					localTimeDelta = resumable.now - firstPacketTime;
-					//console.log("server resume state", resumable);
-					firstPacketTime = resumable.start;
-				}
-
-				log.time = firstPacketTime;
-
-				// 必须比上一条消息更晚以保证导出-导入不错位
-				const lastMessageTime = messages.at(-2)?.time;
-				assistantMessage.time = lastMessageTime ? Math.max(firstPacketTime, lastMessageTime + 1) : firstPacketTime;
-
-				contentPrefill = !!assistantMessage.content;
-				if ((thinkState = assistantMessage.think) && !contentPrefill) {
-					thinkingPrefill = true;
-					thinkState.start = firstPacketTime;
-					const format = thinkState.format;
-					manualCoTCloseTag = format.startsWith("m") && "</"+format.slice(1)+">\n";
-					thinkState = assistantMessage.think = $state(thinkState);
-					requestAnimationFrame(() => {
-						onProgress?.(MARKDOWN_APPEND, assistantMessage);
-					});
-				}
-			}
-
-			const promptProgress = json.prompt_progress;
-			if (promptProgress) {
-				progressKind.value = SP_PREFILL;
-				const progress = promptProgress.processed / promptProgress.total;
-				if (progress < 1) {
-					progressValue.value = progress;
-					return;
-				}
-				progressKind.value = SP_WAIT;
-			}
-
-			const timings = json.timings;
-			if (timings) {
-				progressValue.value = {
-					tps: timings.predicted_per_second,
-					tokens: timings.predicted_n
-				};
-			}
-
-			/** @type {OpenAI.ChatChoice | OpenAI.TextChoice} */
-			const chunk = json.choices?.[0];
-
-			if (!finishReason) finishReason = chunk?.finish_reason;
-			if (finishReason) {
-				log.duration = Date.now() + localTimeDelta - firstPacketTime;
-				const currentContext = extractUsageMetrics(json, log);
-				if (Number.isFinite(currentContext)) conversation.contextUsage = currentContext;
-				else delete conversation.contextUsage;
-			}
-
-			if (!chunk) return;
-
-			/** @type {string} */
-			let text, reasoning_text;
-			let reasoning_format  = 'r';
-			let initNoTools = !assistantMessage.tool_calls;
-			let hasNewToolCalls;
-
-			if (config.mode === 'chat') {
-				/** @type {Partial<OpenAI.AssistantMessage>} */
-				const delta = chunk.delta;
-				if (!delta) return;
-
-				if (delta.role) assistantMessage.role = delta.role;
-				if (delta.images) genImages.push(...delta.images);
-				text = delta.content;
-				reasoning_text = delta.reasoning;
-				const refusal = delta.refusal;
-				if (refusal) refuseText += refusal;
-
-				const reasoningDetails = delta.reasoning_details;
-				if (reasoningDetails) {
-					const det = assistantMessage.reasoning_details = applyDelta(assistantMessage.reasoning_details, reasoningDetails);
-					reasoning_text ??= extractReasoningTextFromDetails(det);
-					reasoning_format = 'rd';
-				} else if (delta.reasoning_content) {
-					reasoning_text = delta.reasoning_content;
-					reasoning_format = 'rc';
-				}
-
-				if (delta.tool_calls) {
-					let toolCalls = assistantMessage.tool_calls;
-					if (!toolCalls) {
-						toolCalls = assistantMessage.tool_calls = [];
-						assistantMessage.tool_responses = [];
-					}
-
-					for (const {index, ...item} of delta.tool_calls) {
-						const dLen = item.function?.arguments?.length;
-						if (dLen) {
-							progressValue.start = firstPacketTime;
-							progressValue.len = (progressValue.len || 0) + dLen;
-						}
-
-						if (index === undefined) {
-							toolCalls.push($state(item));
-							hasNewToolCalls = true;
-							continue;
-						}
-
-						let tc = toolCalls[index];
-						if (!tc) {
-							tc = toolCalls[index] = $state({});
-							hasNewToolCalls = true;
-						}
-						applyDelta(unconscious(tc), item);
-						$update(tc);
-					}
-				} else if (text == null && reasoning_text == null) return;
-			} else {
-				text = chunk.text;
-				if (!text) return;
+			const acCacheCreation = json.new_cached;
+			if (acCacheCreation) {
+				setMessageCacheState(conversation, messages, acCacheCreation, true);
+				return;
 			}
 
 			lastActivity = Date.now();
-			progressKind.value = SP_GENERATE;
-
-			if (context.antiSlop?.sample(chunk, assistantMessage)) {
-				throw "retry";
-			}
-
-			let content = assistantMessage.content;
-			if (text) {
-				if (contentPrefill) {
-					const isPrefillResponse = text.startsWith(content);
-					if (isPrefillResponse) { content = text; text = ""; }
-					contentPrefill = false;
-				}
-				content += text;
-			}
-
-			if (config.parseThinkTag && !manualCoTCloseTag && (manualCoTCloseTag = /^\s*<(thinking|think|thought|reasoning)>/i.exec(content))) {
-				reasoning_text = content.slice(manualCoTCloseTag[0].length);
-				manualCoTCloseTag = manualCoTCloseTag[1];
-				reasoning_format = "m"+manualCoTCloseTag;
-				manualCoTCloseTag = "</"+manualCoTCloseTag+">\n";
-
-				let pos = content.indexOf(manualCoTCloseTag);
-				if (pos < 0) {
-					content = "";
-				} else {
-					reasoning_text = reasoning_text.slice(0, pos);
-					content = content.slice(pos + manualCoTCloseTag.length);
-				}
-			}
-
-			continueThinking:
-			if (reasoning_text != null) {
-				if (!thinkState) {
-					thinkState = {
-						duration: (resumable ? ((resumable.re||resumable.now) - resumable.ft) : 0),
-						content: reasoning_text,
-						format: reasoning_format
-					};
-
-					if (!content && !assistantMessage.tool_calls) {
-						thinkState.start = lastActivity + localTimeDelta;
-						thinkState.index = 0;
-						thinkState = $state(thinkState);
-					}
-					assistantMessage.think = thinkState;
-				} else {
-					if (isReactive(thinkState)) {
-						if (thinkingPrefill) {
-							const isPrefillResponse = reasoning_text.startsWith(thinkState.content);
-							if (isPrefillResponse) {
-								thinkState.content = reasoning_text;
-								reasoning_text = "";
-							}
-							thinkingPrefill = false;
-						}
-					} else {
-						console.warn("未预料的思考块", thinkState, reasoning_text);
-					}
-
-					if (reasoning_format === 'rd') thinkState.content = reasoning_text;
-					else thinkState.content += reasoning_text;
-				}
-			} else if (isReactive(thinkState)) {
-				if (manualCoTCloseTag) {
-					let index = thinkState.index;
-
-					const thinkContent = thinkState.content += content;
-					content = "";
-
-					while (true) {
-						let nextIndex = thinkContent.indexOf("<", index);
-						if (nextIndex < 0) {
-							thinkState.index = thinkContent.length;
-							break continueThinking;
-						}
-
-						if (thinkContent.length < nextIndex + manualCoTCloseTag.length) {
-							thinkState.index = nextIndex;
-							break continueThinking;
-						}
-
-						if (thinkContent.startsWith(manualCoTCloseTag, nextIndex)) {
-							thinkState.content = thinkContent.slice(0, nextIndex);
-							content = thinkContent.slice(nextIndex + manualCoTCloseTag.length);
-							break;
-						}
-
-						index = nextIndex + 1;
-					}
-				}
-
-				if (content || assistantMessage.tool_calls) endThinking(thinkState);
-			}
-
-			assistantMessage.content = content;
-			if (initNoTools) {
-				onProgress?.(MARKDOWN_APPEND, assistantMessage);
-				if (null == progressValue.tps) {
-					progressValue.value = { start: firstPacketTime, len: content.length + (thinkState?.content.length || 0) };
-				}
-			}
-			if (hasNewToolCalls) onProgress?.(MARKDOWN_END);
-
-			// TTFT
-			if (null == log.latency && (content || thinkState || assistantMessage.tool_calls)) {
-				log.latency = (resumable?.ft||(Date.now()+localTimeDelta)) - firstPacketTime;
-			}
+			parser.push(json, messageType);
 		});
 
-		if (finishReason === 'content_filter' || refuseText) {
-			assistantMessage.error = {
-				name: 'refusal',
-				message: refuseText
-			};
-		}
-
+		parser.complete();
+		finishReason = log.finish_reason;
 		if (!finishReason) {
 			finishReason = 'error';
 			assistantMessage.error = conversation.resumeId ? ALLOW_RESUME : { name: "early_stop" };
 		}
 	} catch (err) {
+		finishReason = log.finish_reason;
 		if (err.name === 'AbortError') err = ac.signal.reason;
 		if (err.name === 'AbortError') finishReason = "interrupt";
 		else if (err.status === 409 && err.message.includes("\"cache_expired\"")) {
@@ -1137,7 +805,7 @@ async function sendCompletionRequest(
 				context.retry?.();
 			}
 		} else {
-			if (err !== "retry") {
+			if (err.message !== "prefill") {
 				finishReason = 'error';
 
 				// 服务端resume session过期后，保留数据库中缓存的内容（这样至少还能用 /continue）
@@ -1151,7 +819,7 @@ async function sendCompletionRequest(
 				if (err.status) {
 					retryable = isRetryable(err.status);
 				} else {
-					retryable = !isContentfulMessage(assistantMessage);
+					retryable = err.name === 'stream_error' || !isContentfulMessage(assistantMessage);
 				}
 				assistantMessage.error = err;
 
@@ -1160,9 +828,11 @@ async function sendCompletionRequest(
 					const delay = Math.round(Math.min(300000, 800 * (1 << (count - 1))) * (1 + 0.5 * Math.random()));
 					progressKind.value = SP_RETRY;
 					progressValue.value = [count, config.apiRetry, delay];
-					onProgress?.(MARKDOWN_END, assistantMessage);
+					refreshLastMessage?.();
 					return await abortable(sleep(delay), abortCompletion.signal).then(() => context.retry?.());
 				}
+			} else {
+				finishReason = 'prefill';
 			}
 
 			abortCompletion.abort();
@@ -1170,22 +840,37 @@ async function sendCompletionRequest(
 	} finally {
 		clearInterval(readTimeout);
 
-		if (isReactive(thinkState)) endThinking();
-		streamResponseCompleted(assistantMessage, genImages);
+		const notPrefill = finishReason !== 'prefill';
+		if (notPrefill) {
+			if (assistantMessage.id === VID_ASSISTANT_GENERATING) delete assistantMessage.id;
+			if (finishReason === 'length' || finishReason === 'interrupt') {
+				assistantMessage.partial = finishReason;
+			} else {
+				delete assistantMessage.partial;
+			}
+		}
+
+		try {
+			parser.flush();
+		} finally {
+			writer.end(!assistantMessage.partial);
+		}
+		parser.finish();
 
 		delete assistantMessage[PROGRESS_KIND];
 		delete assistantMessage[PROGRESS_VALUE];
-		assistantMessage.finish_reason = finishReason;
+
+		// TODO native_finish_reason
 		log.finish_reason = finishReason;
 
-		onProgress?.(MARKDOWN_END, assistantMessage);
+		refreshLastMessage?.();
 	}
 
 	return [log, assistantMessage];
 }
 
 // 第一个见 sendCompletionRequest 函数
-const allowPrefillFinishReasons = [null, "length", "interrupt", "error"];
+const allowPrefillFinishReasons = ["", "length", "interrupt", "error"];
 
 const MESSAGE_HASH = debugSymbol("MessageHash");
 const MESSAGE_CACHED = debugSymbol("MessageIsCachedAtServer");
@@ -1207,7 +892,7 @@ async function buildCompletionPayload(
 	/** @type {AiChat.AssistantMessage} */
 	let assistantMessage= messages.at(-1);
 	if (!assistantMessage) throw "No message to continue";
-	else if (assistantMessage.role !== 'assistant') assistantMessage = null;
+	else if (!isAssistantMessage(assistantMessage)) assistantMessage = null;
 	const canPrefill = config.canPrefill || config.mode === 'completions';
 
 	// Prepare request body
@@ -1220,7 +905,7 @@ async function buildCompletionPayload(
 
 	const resumeId = conversation.resumeId;
 	if (resumeId != null) {
-		if (assistantMessage?.finish_reason !== 'error')
+		if (assistantMessage && !assistantMessage.partial && !assistantMessage.error)
 			assistantMessage = null;
 		return {
 			url: resolveDBRelativeURL(config.endpoint)+'/resume/'+resumeId,
@@ -1244,11 +929,11 @@ async function buildCompletionPayload(
 			});
 		}
 
-		const finishReason = assistantMessage.finish_reason;
+		const finishReason = finishReasonOf(assistantMessage);
 		if (!allowPrefillFinishReasons.includes(finishReason)) {
 			if (!assistantMessage.tool_calls) throw "No user message";
 			assistantMessage = null;
-		} else if (finishReason === 'error' || !canPrefill) {
+		} else if (!assistantMessage.partial || !canPrefill) {
 			messages.pop();
 			assistantMessage = null;
 		} else {
@@ -1425,14 +1110,21 @@ async function buildCompletionPayload(
 			continue;
 		}
 
-		const json_msg = cloneNamed(m, ["role", "content", "tool_calls", "reasoning_details"]);
+		const json_msg = cloneNamed(m, ["role", "content", "reasoning_details"]);
+		if (m.role === 'assistant') {
+			json_msg.content = __legacy_projectContent(m.content);
+
+			if (json_msg.content !== m.content && !json_msg.reasoning_details)
+				throw "要求的LLM通信协议尚未实现。(interleaved_thinking)";
+		}
 		if (m.role === 'fold') json_msg.role = m.foldRole ?? 'user';
 		json_messages.push(json_msg);
 
-		const {tool_calls, tool_responses, think} = m;
+		const {tool_calls, think} = m;
 		if (tool_calls) {
+			json_msg.tool_calls = tool_calls.map(({result, ...call}) => call);
 			for (let j = 0; j < tool_calls.length; j++) {
-				const content = tool_responses[j].content;
+				const content = tool_calls[j].result?.content;
 				if (content == null) throw `messages[${i}].tool_calls[${j}] 未执行`;
 				json_messages.push({
 					role: "tool",
@@ -1455,7 +1147,7 @@ async function buildCompletionPayload(
 			if (format === "rc") json_msg.reasoning_content = content;
 			if (format[0] === "m" && (config.stripCoT !== "m" || isPrefill)) {
 				const tag = think.format.slice(1);
-				json_msg.content = "<"+tag+">" + content + (m.content ? "</"+tag+">\n" + m.content : "");
+				json_msg.content = "<"+tag+">" + content + (json_msg.content ? "</"+tag+">\n" + json_msg.content : "");
 			}
 		} else {
 			delete json_msg.reasoning_details;
@@ -1476,8 +1168,8 @@ async function buildCompletionPayload(
 		}
 	}
 
-	if (config.mode === 'completions') {
-		body.prompt = state.completionTemplate(json_messages);
+	if (config.mode === 'gemini') {
+
 	} else {
 		body.messages = json_messages;
 	}
@@ -1633,100 +1325,4 @@ const buildSystemPrompt = async (config, conversation, prompt, toolPrompt) => {
 	};
 
 	return [await transform(prompt), body];
-};
-
-/**
- *
- * @param {OpenAI.BaseResponse} json
- * @param {AiChat.BillingLog} log
- * @return {number}
- */
-const extractUsageMetrics = (json, log) => {
-	console.log("usage", json);
-
-	const title = json.choices?.[0]?.delta?.title;
-	if (title) log[TITLE] = title;
-
-	let {provider, usage, timings} = json;
-	if (!usage) usage = json.choices?.[0].usage;
-
-	if (provider && log.provider.indexOf('/') < 0) log.provider += "/"+provider;
-
-	let tokens;
-
-	if (usage) {
-		let {
-			prompt_tokens, prompt_tokens_details,
-			completion_tokens, completion_tokens_details,
-			total_tokens,
-			cost
-		} = usage;
-
-		const {reasoning_tokens = 0} = completion_tokens_details || {};
-		const {cached_tokens = 0, cache_write_tokens = 0} = prompt_tokens_details || {};
-
-		log.input_tokens = prompt_tokens - cached_tokens;
-		log.output_tokens = total_tokens ? total_tokens - prompt_tokens : completion_tokens; // maybe better
-
-		if (cached_tokens) log.cached_tokens = cached_tokens;
-		if (reasoning_tokens) log.reasoning_tokens = reasoning_tokens;
-		if (cache_write_tokens) log.cache_write_tokens = cache_write_tokens;
-		if (cost) {
-			log.cost = Math.round(cost * LLM_COST_SCALE);
-			log.currency = "USD";
-		}
-
-		tokens = total_tokens;
-	}
-
-	if (timings) {
-		let {cache_n, prompt_n, predicted_n, predicted_per_second} = timings;
-
-		log.provider = 'llama.cpp';
-		log.input_tokens = prompt_n;
-		log.output_tokens = predicted_n;
-		log.cached_tokens = cache_n;
-		log.tps = predicted_per_second;
-
-		tokens = prompt_n+predicted_n+cache_n;
-	}
-
-	return tokens;
-};
-
-/**
- *
- * @param {AiChat.AssistantMessage} assistantMessage
- * @param {OpenAI.ImagePart[]} genImages
- */
-const streamResponseCompleted = (assistantMessage, genImages) => {
-	if (assistantMessage.id === VID_ASSISTANT_GENERATING) delete assistantMessage.id;
-
-	const {reasoning_details, tool_calls, think, content} = assistantMessage;
-
-	if (reasoning_details) {
-		let hasText = reasoning_details.some(item => item.type === "reasoning.text" || item.type === "reasoning.summary");
-		if (hasText) delete assistantMessage.think?.content;
-	}
-	if (tool_calls) assistantMessage.tool_calls = tool_calls.map(unconscious);
-
-	if (genImages?.length) {
-		const arr = [];
-		if (content) arr.push({
-			type: "text",
-			text: assistantMessage.content
-		});
-		genImages.forEach(part => {
-			const url = part.image_url.url;
-			if (typeof url === 'string') {
-				const idx = url.indexOf(',');
-				if (idx > 0) {
-					const type = url.slice(5, url.indexOf(';'));
-					part.image_url.url = new Blob([base64DecodeToUint8Array(url.slice(idx+1))], {type});
-				}
-			}
-		});
-		arr.push(...genImages);
-		assistantMessage.content = arr;
-	}
 };

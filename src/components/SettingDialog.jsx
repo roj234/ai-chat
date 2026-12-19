@@ -10,6 +10,7 @@ import {AsyncButton} from "./AsyncButton.jsx";
 import {config, CONFIG_VERSION, LOCKED} from "../states.js";
 import {getProviderId, PRESET_KVS_ID, presets, PromptDropdown, ProviderDropdown} from "../presets.js";
 import {deepEqual, immutableObjectMap} from "@roj234/shared/objects";
+import {attachAntiSlopPresets} from "../anti-slop-sampler.js";
 
 let currentTab = $state("general");
 /**
@@ -119,6 +120,7 @@ export function createSettingDialog(optionsArray, settings, onSettingChanged) {
 		if (!Array.isArray(tabNames)) tabNames = [tabNames];
 		const id = item.id || item._id;
 		if (id) byId.set(id, element.lastElementChild);
+		if (id === 'antiSlop') attachAntiSlopPresets(element, item);
 
 		if (element.parentElement.className === "filter-inline") {
 			element = element.parentElement;

@@ -15,6 +15,7 @@ src/               前端主应用
   database/        本地/云端数据库和同步服务实现
   markdown/        流式 Markdown 和语法高亮渲染器
   utils/           通用工具
+  protocols/       LLM协议适配器
 
   states.js        全局响应式状态中心 + EVENT_BUS
   settings.js      GLOBAL_SETTINGS 与默认系统/标题提示词
@@ -93,8 +94,7 @@ npm run build
 
 ## 代码风格与约定
 
-- 当前状态：纯 ESM，`.js` 通过 **JSDoc 注释**提供类型（`@type`、`@param`、`@returns`）。
-- 新独立代码优先用兼容 type-strip 的 TypeScript。
+- 纯 ESM，`.js` 通过 **JSDoc 注释**提供类型（`@type`、`@param`、`@returns`）。
 - 前端使用 unconscious 的 JSX 与响应式原语：`$state` / `$computed` / `$derived` / `$watch` / `$store` / `$asyncState` / `unconscious(...)`。
 - 文件一律 LF/UTF8；`*.bat` / `*.cmd` / `*.ps1` 使用 CRLF/GBK
 
@@ -107,7 +107,7 @@ npm run build
 
 ## 测试与验证
 
-- 纯逻辑功能创建 `test/*.node.test.js` 并用 `npn run test` 进行 headless 测试
+- 纯逻辑功能创建 `test/*.node.test.js` 并用 `npm run test` 进行 headless 测试
 - 依赖UI的功能创建 `test/*.test.js` 并在 `test/tests.js` 中 import，这些测试需要 `npm run dev` 并浏览器打开 `test.html`
 
 ## 文档

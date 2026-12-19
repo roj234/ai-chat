@@ -1,104 +1,134 @@
 
-.branch-selector {
-    position: absolute;
-    right: 0;
-    bottom: -26px;
+.messageList {
 
-    display: inline-flex;
-    align-items: center;
-    font-size: 0.8rem;
-    color: var(--muted);
-
-    & button {
-        padding: 2px 6px;
-        opacity: 0.6;
-        transition: opacity 0.2s;
-    }
-
-    & button:not(:disabled):hover {
-        opacity: 1;
-    }
-
-    & button:disabled {
-        cursor: not-allowed;
-    }
-}
-
-.branch-count {
-    font-variant-numeric: tabular-nums; /* 防止数字切换时抖动 */
-}
-
-.ai-stats {
-    font-size: 13px;
-    display: flex;
-    gap: 4px;
-
-    align-items: center;
-    .row {
-        align-items: baseline;
-    }
-
-    & i {
-        font-size: 16px;
-        color: var(--muted);
-    }
-}
-
-/* 文本附件 */
-.text-attachment {
-    border: 1px solid var(--border);
-    background: color-mix(in srgb, var(--accent-2) 6%, transparent);
-    border-radius: var(--border-radius-md);
-    padding: 8px 12px;
-    display: flex;
-    gap: 8px;
-
-    overflow: hidden;
-    position: relative;
-
-    &::before {
-        content: "";
-        position: absolute;
-        left: 0;
-        top: 0;
-        bottom: 0;
-        width: 4px;
-        background-color: var(--accent-2);
-    }
-
-    &.deleted span {
-        text-decoration: line-through;
-        color: var(--muted);
-    }
-
-    & .attach-header {
+    > .-anchor:not([hidden]) {
+        position: relative;
         display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
         align-items: center;
         gap: 8px;
-        flex: 1;
-        overflow: auto;
+        margin-bottom: 24px;
+        font-size: 0.875rem;
+        color: var(--muted);
 
-        & i {
-            font-size: 1.2rem;
-            color: var(--accent-2);
-            flex-shrink: 0;
+        &::before, &::after {
+            content: '';
+            flex: 1;
+            border-top: 1px solid currentColor;
+            opacity: 0.25;
+        }
+
+        & button { padding: 6px 10px; }
+        & button[hidden] { display: none; }
+    }
+
+    @media print {
+       > .-anchor { display: none; }
+    }
+
+    .branch-selector {
+        position: absolute;
+        right: 0;
+        bottom: -26px;
+
+        display: inline-flex;
+        align-items: center;
+        font-size: 0.8rem;
+        color: var(--muted);
+
+        & button {
+            padding: 2px 6px;
+            opacity: 0.6;
+            transition: opacity 0.2s;
+
+            &:not(:disabled):hover {
+                opacity: 1;
+            }
+
+            &:disabled {
+                cursor: not-allowed;
+            }
+        }
+
+        .-count {
+            font-variant-numeric: tabular-nums; /* 防止数字切换时抖动 */
         }
     }
 
-    & .attach-meta {
-        font-size: 0.75rem;
-        color: var(--text-lighter);
+    /* UsageBlock */
+    .ai-stats {
+        font-size: 13px;
+        display: flex;
+        gap: 4px;
+
+        align-items: center;
+        .row {
+            align-items: baseline;
+        }
+
+        & i {
+            font-size: 16px;
+            color: var(--muted);
+        }
     }
 
-    & .btn {
-        padding: 4px 10px;
-        border-radius: 6px;
-        color: var(--accent-2);
-        border: 1px solid var(--accent-2);
+    /* 文本附件 */
+    .text-attachment {
+        border: 1px solid var(--border);
+        background: color-mix(in srgb, var(--accent-2) 6%, transparent);
+        border-radius: var(--border-radius-md);
+        padding: 8px 12px;
+        display: flex;
+        gap: 8px;
 
-        &:not(:disabled):hover {
-            background: var(--accent-2);
-            color: var(--bg);
+        overflow: hidden;
+        position: relative;
+
+        &::before {
+            content: "";
+            position: absolute;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            width: 4px;
+            background-color: var(--accent-2);
+        }
+
+        &.deleted span {
+            text-decoration: line-through;
+            color: var(--muted);
+        }
+
+        & .attach-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex: 1;
+            overflow: auto;
+
+            & i {
+                font-size: 1.2rem;
+                color: var(--accent-2);
+                flex-shrink: 0;
+            }
+        }
+
+        & .attach-meta {
+            font-size: 0.75rem;
+            color: var(--text-lighter);
+        }
+
+        & .btn {
+            padding: 4px 10px;
+            border-radius: 6px;
+            color: var(--accent-2);
+            border: 1px solid var(--accent-2);
+
+            &:not(:disabled):hover {
+                background: var(--accent-2);
+                color: var(--bg);
+            }
         }
     }
 }

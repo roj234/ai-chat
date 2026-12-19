@@ -23,7 +23,7 @@ export const UsageBlock = (m) => {
 
 	const msgs = messages.slice(m.index, m.end_index);
 
-	// UsageBlock在finish_reason被设置后就会渲染，与api-request触发保存之间提前了一个微任务
+	// UsageBlock在finish后就会渲染，与api-request触发保存之间提前了一个微任务
 	queueMacrotask(() => {
 		// 在这个微任务中，get要排在最后，在log插入之后
 		queueMicrotask(() => {

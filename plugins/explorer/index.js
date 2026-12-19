@@ -34,17 +34,6 @@ GLOBAL_SETTINGS.push({
 		"是": 1,
 		"否": 0,
 	}
-},{
-	id: "pv_keepMTime",
-	name: "上传文件保留修改时间",
-	type: "radio",
-	_tab: "customize",
-	inline: true,
-	required: true,
-	choices: {
-		"是": 1,
-		"否": 0,
-	}
 })
 
 EVENT_BUS.on('viewFile', async (path, _, node, fs) => {

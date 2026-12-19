@@ -6,7 +6,6 @@ import {EVENT_BUS, selectedConversation} from "/src/states.js";
 import {callFileSystemFunc, createFileSystem, FS_SOURCE, getFileSystem} from "./Mounts.js";
 
 export {fileAccess, createFileSystem, createFileSystemAsync, callFileSystemFunc, getFileSystem, FS_SOURCE, FS_INSTANCE, vfsIdentity} from "./Mounts.js";
-export {getChangeableFiles, FileChangerNames} from "./overwrite-monitor.js";
 
 export {VHandle, SimpleDirectory, NAMED_VFS} from "./VirtualFileSystem.js";
 export {RunJS, JS_HOST_MODULES, JS_SANDBOX_MODULES} from "./run_js.js";

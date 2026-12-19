@@ -1,24 +1,20 @@
-import hljs from "/vendor/hljs/core.js";
 import './highlight-theme.css';
 
 import {ITEM_KEY, VirtualList} from "unconscious/common/VirtualList.js";
 import {$cleanup} from "unconscious";
 import {selectableVirtualListMixin} from "unconscious/common/selectableVirtualListMixin.js";
-import {highlightStream} from './highlightStream.js';
-import json5 from "/common/json5-highlight.js";
+import {highlightJson5, isJsonLanguage, json5Rows, renderJson5} from './hl-backend-json5.js';
 import {inspect} from "@roj234/util-inspect";
 import {patchChildren} from "/common/morphpostfix.js";
 import {queueMacrotask} from "unconscious/common/queueMacrotask.js";
 import {escapeHtmlAttr, escapeHtmlText} from "@roj234/shared/strings";
 
-hljs.registerLanguage('json5', json5);
+let hl_stream, hl_legacy_split, hl_getLanguage, hljs, loading;
+const loadCore = () => loading ??= import('./hl-backend-hljs.js').then(m => {
+	({hl_stream, hl_legacy_split, hl_getLanguage, hljs} = m);
+});
 
 const renderableLanguages = new Set(["html", "svg"]);
-
-const light = (newCode, language) => hljs.highlight(newCode, {
-	language,
-	ignoreIllegals: true
-});
 
 /**
  *
@@ -26,14 +22,11 @@ const light = (newCode, language) => hljs.highlight(newCode, {
  * @param {string} language
  * @param onDone
  * @param [shouldStop]
+ * @param {boolean} [returnTokens]
  * @returns {(function(): void)|*}
  */
-export const lightAsync = (code, language, onDone, shouldStop) => {
-	const gen = hljs.highlight(code, {
-		language,
-		ignoreIllegals: true,
-		_returnTokens: true
-	});
+export const lightAsync = (code, language, onDone, shouldStop, returnTokens) => {
+	const gen = isJsonLanguage(language) ? json5Rows(code) : hl_stream(code, language, returnTokens);
 
 	let cancelled = false;
 	let result;
@@ -51,13 +44,6 @@ export const lightAsync = (code, language, onDone, shouldStop) => {
 
 	queueMacrotask(step);
 	return () => { cancelled = true; };
-};
-
-export const lightSync = (newCode, language) => {
-	const gen = light(newCode, language);
-	let result;
-	while (!(result = gen.next()).done) ;
-	return result.value.value;
 };
 
 export const tokenToLineHtml = (lineArray) => lineArray.map(line => {
@@ -133,9 +119,10 @@ const heightCheckFunc = () => {
  * @return {boolean}
  */
 export const highlight = (code, language, node, is_finished, options) => {
-	if (!code) return true;
-	if (!node.className) node.className = "hljs";
+	node.className ||= "hljs";
 	if (is_finished) node.dataset.finished = '1';
+
+	if (isJsonLanguage(language) && renderJson5(node, code, is_finished)) return;
 
 	const callback = (code) => {
 		if (is_finished) {
@@ -157,8 +144,7 @@ export const highlight = (code, language, node, is_finished, options) => {
 			if (node.childNodes.length === 0) {
 				if (needVirtualList) {
 					installVirtualList();
-					// noinspection JSPrimitiveTypeWrapperUsage
-					virtualList.setItems(lines.map(s => ({s})));
+					virtualList.setItems(lines.map(s => ({s: escapeHtmlText(s)})));
 					node.style.height = '50lh';
 				} else {
 					node.textContent = code;
@@ -192,7 +178,7 @@ export const highlight = (code, language, node, is_finished, options) => {
 							}}>预览</button>
 						</div>);
 
-						const iframe = <iframe className="-frame" sandbox="allow-scripts" srcDoc={code+`<script>(${heightCheckFunc})()</script>`+(language === 'html' ? '' : '<style>:root{color-scheme:light dark}</style>')} />;
+						const iframe = <iframe className="-frame" sandbox="allow-scripts allow-downloads allow-forms" srcDoc={code+`<script>(${heightCheckFunc})()</script>`+(language === 'html' ? '' : '<style>:root{color-scheme:light dark}</style>')} />;
 
 						const hear = (e) => {
 							if (e.source !== iframe.contentWindow) return;
@@ -239,7 +225,7 @@ export const highlight = (code, language, node, is_finished, options) => {
 		const vl = node._vl;
 
 		const newCode = code.slice(cache.pos);
-		const {stable, pending, length} = highlightStream(newCode, language);
+		const {stable, pending, length} = hl_legacy_split(newCode, language);
 		let newHtml = tokenToLineHtml(pending).join('\n');
 
 		const staging = cache.work;
@@ -276,10 +262,10 @@ export const highlight = (code, language, node, is_finished, options) => {
 			patchHtml(staging, newHtml);
 			staging._html = newHtml;
 		}
-		vl.scrollTo(node.scrollHeight);
+		vl.scrollTo(1e9);
 	};
 
-	if (!is_finished && !hljs.getLanguage(language)) {
+	if (!is_finished && !hl_getLanguage?.(language)) {
 		if (!node.dataset.processed) {
 			const onload = loadLanguage(language);
 			if (onload) {
@@ -331,7 +317,7 @@ export const highlightJsonLike = (obj, maxChars = 10000, maxStringLen = 1000) =>
 
 	if (str.length > maxChars) str = str.slice(0, maxChars) + "\n/* 与 " + (str.length - maxChars) + " 额外字符 */";
 
-	return lightSync(str, 'json5');
+	return highlightJson5(str);
 };
 
 /**
@@ -341,11 +327,13 @@ export const highlightJsonLike = (obj, maxChars = 10000, maxStringLen = 1000) =>
  * @return {null | Promise<string>}
  */
 export const loadLanguage = (languageName, simulate) => {
+	if (isJsonLanguage(languageName)) return Promise.resolve('json5');
+
 	const initial_id = languageName;
 	let asyncLoader;
 
 	for(;;) {
-		if (hljs.getLanguage(languageName)) {
+		if (hljs?.getLanguage(languageName)) {
 			if (initial_id !== languageName)
 				hljs.registerAliases([initial_id], {languageName});
 			return Promise.resolve(languageName);
@@ -356,7 +344,7 @@ export const loadLanguage = (languageName, simulate) => {
 			if (typeof asyncLoader !== 'function') return asyncLoader;
 			if (simulate) return Promise.resolve(languageName);
 
-			let promise = asyncLoader().then(async m => {
+			let promise = Promise.all([loadCore(), asyncLoader()]).then(([, m]) => {
 				hljs.registerLanguage(languageName, m.default);
 				return languageName;
 			});

@@ -14,7 +14,7 @@ declare global {
         type BaseResponse = {
             id: string;
             //object: string;
-            //choices: (NonStreamingChoice | StreamingChoice | TextChoice)[];
+            //choices: (NonStreamingChoice | StreamingChoice)[];
             created: number; // Unix timestamp
             model: string;
             system_fingerprint?: string; // Only present if the provider supports it
@@ -42,12 +42,8 @@ declare global {
             object: 'chat.completion.chunk';
             choices: ChatChoice[];
         }
-        type TextCompletionChunk = BaseResponse & {
-            object: 'text_completion';
-            choices: TextChoice[];
-        }
 
-        type Response = ChatCompletionResponse | ChatCompletionChunk | TextCompletionChunk;
+        type Response = ChatCompletionResponse | ChatCompletionChunk;
 
         type SSEProxyResumer = {
             now: number;
@@ -148,7 +144,7 @@ declare global {
             refusal?: string;
             reasoning?: string; // OpenAI
             reasoning_content?: string; // Llama.cpp
-            reasoning_details?: OpenAI.ReasoningDetail[]; // OpenRouter
+            reasoning_details?: ReasoningDetail[]; // OpenRouter
             tool_calls?: ToolCall[];
             images?: ImagePart[]; // OpenRouter
             audio?: AudioData[];
@@ -256,9 +252,6 @@ declare global {
         }
         interface ChatChoice extends Choice {
             delta: Partial<AssistantMessage>;
-        }
-        interface TextChoice extends Choice {
-            text: string;
         }
 
         type ErrorResponse = {

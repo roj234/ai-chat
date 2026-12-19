@@ -1,0 +1,9 @@
+
+.gm-director {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 6px;
+	user-select: none;
+	font-size: 13px;
+}

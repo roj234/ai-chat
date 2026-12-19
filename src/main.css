@@ -23,7 +23,7 @@
     --ok: #3fb950;
     --ok-bg: rgb(63 185 80 / 0.15);
 
-    --assistant: rgba(18, 24, 38, 0.4);
+    --assistant: rgba(18, 27, 43, 0.6);
     --assistant-border: rgba(255, 255, 255, 0.08);
     --user: #2563eb;
     --system: oklch(0.323 0.059 168.518);
@@ -398,6 +398,7 @@ select, .my-select {
     position: sticky;
     height: 0;
     overflow: visible;
+    z-index: 1;
 }
 
 :root[data-theme="dark"] {
@@ -410,6 +411,10 @@ select, .my-select {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+}
+
+.text {
+    color: var(--text);
 }
 
 /* 主聊天布局 - 响应式 */
@@ -483,19 +488,28 @@ body._locked {
         height: 32px;
         padding: 0 var(--spacing-sm);
 
-        & .time { color: var(--muted); }
+        & > i { font-size: 24px; line-height: 1; }
+        & .time {
+            flex: none;
+            padding: 0;
+            color: var(--muted);
+            user-select: initial;
+            font-variant-numeric: tabular-nums;
+            &:empty { display: none; }
+            &:hover { color: var(--text); }
+        }
     }
 
-    &.user {
+    &.user:not(.labeled) {
         align-self: flex-end;
-        /*text-align: right;*/
 
         & > .role {
             flex-direction: row-reverse;
         }
 
         & > .body {
-            border-right: 5px solid var(--user);
+            background: color-mix(in srgb, var(--user) 14%, var(--assistant));
+            border-color: color-mix(in srgb, var(--user) 32%, var(--assistant-border));
         }
     }
 
@@ -843,14 +857,6 @@ body._locked {
     .attachment > .delete {
         opacity: 1;
         transform: scale(1);
-    }
-}
-
-/* text completions */
-
-#app.tc {
-    & .controls > .chip {
-        display: none;
     }
 }
 

@@ -749,7 +749,7 @@ const createLogViewer = () => {
 				</div>
 
 				<div className="table-container">
-					<div className="vt table-scroll" ref={$tableScroll}>
+					<div className="vt" ref={$tableScroll}>
 						<div className="vt-head" ref={$tableHead} onClick.delegate{".sortable"}={({delegateTarget: th}) => {
 							const field = th.dataset.sort;
 							if (currentSort.field === field) {

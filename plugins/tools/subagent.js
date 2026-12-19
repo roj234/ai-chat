@@ -13,6 +13,7 @@ import {
 	config,
 	EVENT_BUS,
 	findConversation,
+	finishReasonOf,
 	LOCKED,
 	messages,
 	PP_UNATTENDED,
@@ -122,7 +123,7 @@ const noInherit = new Set([
 /**
  *
  * @param {Object} par
- * @param {AiChat.ToolResponse} response
+ * @param {AiChat.ToolResult} response
  * @param {AiChat.Conversation} conv
  * @param {string[]} tools
  * @returns {Promise<AiChat.Conversation>}
@@ -134,7 +135,7 @@ async function createSubagent(par, response, conv, tools) {
 	 * @type {AiChat.Conversation}
 	 */
 	const agent = {
-		title: par.label || '无标题',
+		title: par.name,
 		time: Date.now(),
 		// 有些工具比如Wait判断它是否存在从而进入假设无UI的无头模式
 		meta: { owner: conv.id },
@@ -151,7 +152,7 @@ async function createSubagent(par, response, conv, tools) {
 	const messages = [{
 		role: 'user',
 		time: Date.now(),
-		content: par.firstMessage
+		content: par.task
 	}];
 
 	const source = conv.overrides;
@@ -164,27 +165,26 @@ async function createSubagent(par, response, conv, tools) {
 	let _skills;
 	let disableTools;
 
-	const promptType = par.promptType;
-	let promptValue = par.prompt;
-	if (promptType === "text") {
-		systemPrompt = promptValue;
-	} else {
-		if (promptType === "name") {
-			const indexed = (await initAgentCache(conv)).index[promptValue];
-			if (indexed) promptValue = indexed;
-			else throw "Named agent "+promptValue+" not found";
+	const agentIndex = (await initAgentCache(conv)).index;
+	let definition = par.definition || agentIndex.general;
+
+	if (definition) {
+		if (!definition.includes('/')) {
+			const indexed = agentIndex[definition];
+			if (indexed) definition = indexed;
+			else throw "Name "+definition+" not found";
 		}
 
 		let [info, content] = parseFrontmatter(await readFile({
-			path: promptValue,
+			path: definition,
 			noTruncate: true
 		}, response, conv));
 
 		const tpl = Object.create(null);
-		const argv = par.argv;
-		if (Array.isArray(argv)) {
-			for (let i = 0; i < argv.length; i++) {
-				tpl["argv"+i] = argv[i];
+		const args = par.args;
+		if (Array.isArray(args)) {
+			for (let i = 0; i < args.length; i++) {
+				tpl["argv"+i] = args[i];
 			}
 		}
 
@@ -394,7 +394,7 @@ const subagentLoop = async agent => {
 	if (agent.sa_terminated) return { id: -1, error: true, content: TERMINATED_MESSAGE };
 
 	let lastMessage = messages.at(-1);
-	let finishReason = lastMessage.finish_reason;
+	let finishReason = finishReasonOf(lastMessage);
 	let loop_finish_reason;
 
 	let locked;
@@ -425,11 +425,12 @@ const subagentLoop = async agent => {
 
 			loop_finish_reason = await agentLoop(agent, messages);
 			lastMessage = messages.at(-1);
-			finishReason = lastMessage.finish_reason;
+			finishReason = finishReasonOf(lastMessage);
 		}
 
 		if (loop_finish_reason === false) {
-			finishReason = lastMessage.finish_reason = 'interrupt';
+			finishReason = 'interrupt';
+			lastMessage.error ??= 'Stopped by user';
 			markMessageDirty(lastMessage);
 		}
 	} finally {
@@ -446,7 +447,7 @@ const subagentLoop = async agent => {
 		content = lastMessage.error;
 		if (!content) {
 			content = "Unknown error";
-			if (finishReason === 'interrupt') content = "Interrupted by user";
+			if (finishReason === 'interrupt') content = "Stopped by user";
 			if (finishReason === 'length') content = "Token budget reached";
 		} else if (content === TERMINATED_MESSAGE) {
 			id = -1;
@@ -490,6 +491,7 @@ export const subagentLoopWrapper = ctx => {
 					role: AGENT_MESSAGE_ROLE,
 					time: Date.now(),
 					from: agent.id,
+					name: agent.title,
 					type: "ping",
 					content: result,
 				});
@@ -540,6 +542,7 @@ export const subagentLoopWrapper = ctx => {
 				role: AGENT_MESSAGE_ROLE,
 				time: Date.now(),
 				from: agent.id,
+				name: agent.title,
 				type: resp.error ? 'error' : 'done',
 				content: resp.content,
 			}));
@@ -558,30 +561,26 @@ export const subagentLoopWrapper = ctx => {
  */
 const CreateAgent = {
 	name: 'CreateAgent',
-	description: "Creates an agent to autonomously execute a task. The call returns immediately with agentId; You will receive message `<agent-message from=\"agentId\" type=\"error | done | reply | ping\">...</agent-message>` asynchronously.",
+	description: `Creates an agent to execute a task autonomously. Returns the agent ID immediately. Messages and results arrive asynchronously via <${AGENT_MESSAGE_ROLE}>.`,
 	interactive: "secure",
 	parameters: {
 		type: 'object',
 		properties: {
-			label: {
-				type: "string",
-				description: "A short, human-readable label identifying the agent (e.g. 'File Explorer')."
-			},
-			promptType: { enum: ["text", "file", "name"], },
-			prompt: { type: "string", description: "raw text, file path or definition name based on the 'promptType'." },
-			firstMessage: { type: 'string', },
+			name: { type: "string", description: "A short name identifying the agent (e.g. 'backend-reviewer')." },
+			task: { type: 'string', },
+			definition: { type: "string", description: "Predefined agent name or agent definition path (./ or ~/)." },
 			tools: {
 				type: "array",
-				description: "Inherit by default, emit to overwrite (whitelist)",
+				description: 'Tool allowlist. Defaults to inherit. [] disables all.',
 				items: { type: "string" },
 			},
-			argv: {
+			args: {
 				type: "array",
-				description: "omit unless specified",
+				description: "Arguments passed to the agent definition.",
 				items: { type: "string" }
 			},
 		},
-		required: ['label', 'promptType', 'prompt', 'firstMessage'],
+		required: ['name', 'task'],
 	},
 	async script(par, ctx, conv) {
 		const agent = await createSubagentWrapper(ctx, par, conv);
@@ -590,7 +589,7 @@ const CreateAgent = {
 	},
 	title(req, ctx) {
 		const par = getToolParameters(ctx, req);
-		return "子智能体 ["+par.label+"]";
+		return "子智能体 ["+par.name+"]";
 	},
 	keyFunc(keys, context) {
 		const id = context.agentId;
@@ -655,7 +654,7 @@ const CreateAgent = {
 			subagentLoopWrapper(ctx);
 
 			const lastMessage = (await getMessages(conversation)).at(-1);
-			const finishReason = lastMessage.finish_reason;
+			const finishReason =  finishReasonOf(lastMessage);
 			if (finishReason === 'tool_calls') return [ 'running', '运行中' ];
 			if (finishReason !== 'stop') return [ 'error', '错误' ];
 			return [ 'done', '已完成' ];
@@ -685,7 +684,6 @@ const doTerminate = async (conversation, running) => {
 	conversation.sa_terminated = true;
 	await injectMessages(conversation, {
 		role: 'assistant',
-		finish_reason: 'error',
 		time: Date.now(),
 		error: TERMINATED_MESSAGE
 	});
@@ -768,6 +766,7 @@ const NotifyAgent = {
 			time: Date.now(),
 			content,
 			from: conv.id,
+			name: conv.title,
 			type: "reply"
 		});
 		return (!state
@@ -836,7 +835,7 @@ async function initAgentCache(conv) {
 	if (!agentCache) {
 		const index = {};
 		let prompt = `<agents>
-Available agent definitions:
+Use with CreateAgent(definition="...").
 ---
 `;
 
@@ -875,7 +874,7 @@ Available agent definitions:
 
 		return conv[AGENT_CACHE] = {
 			index,
-			prompt: sortable.length ? prompt + '</agents>' : ''
+			prompt: (sortable.length ? prompt : '<agents>No predefined agents.') + '</agents>'
 		};
 	}
 

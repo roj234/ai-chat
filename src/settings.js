@@ -11,7 +11,7 @@ const defaultSystemPrompt = `You are {{model}}, a helpful assistant.
 {{modelPrompt}}
 {{tools}}
 <markdown-format>
-{{mdfmt}}{{htmlTag}}
+{{mdfmt}}
 </markdown-format>
 <date>{{month}}</date>
 {{#AGENTS.md}}`;
@@ -166,23 +166,11 @@ export const GLOBAL_SETTINGS = [
 		type: "radio",
 		choices: {
 			"聊天补全": 'chat',
-			"文本补全": 'completions'
 		},
 		title: {
 			"聊天补全": "/chat/completions",
-			"文本补全": "/completions\n弃用，仅用于推理调试\n只支持纯文本输入",
 		},
 		required: true,
-	},
-	{
-		_tab: "model",
-		_group: 'model',
-		id: "template",
-		name: "聊天模板 (Chat Template)",
-		title: "将消息对象数组转换为字符串的 JavaScript 函数，类似 chat_template.jinja。",
-		type: "textbox",
-		placeholder: "messages.map(m => `${m.role}: ${m.content}`).join('\\n\\n')+'\\n\\nassistant: '",
-		warning: "要求：返回字符串的函数，参数为 messages: [{role: 'user' | 'assistant' | 'system', content: string}] 数组"
 	},
 	{
 		_tab: "model",
@@ -337,7 +325,8 @@ export const GLOBAL_SETTINGS = [
 		required: true,
 		choices: {
 			"不支持": false,
-			"支持": true
+			"支持": true,
+			"支持且回显": 'echo'
 		}
 	},
 	{
@@ -456,29 +445,14 @@ export const GLOBAL_SETTINGS = [
 		},
 		default: null
 	},
-	{
-		_tab: 'model2',
-		_group: 'model',
-		id: "additionalBody",
-		name: "自定义请求体",
-		title: "追加额外 JSON 请求体，覆盖软件默认值。",
-		type: "textbox",
-		placeholder: "{\n  \"stream_options\": { \"include_usage\": true },\n}",
-		pattern(value) {
-			let data = parseJson5(value);
-			if (!isPureObject(data)) return "必须是JSON对象";
-			return [data];
-		},
-		load: (obj) => obj && inspect(obj),
-	},
 	// model
 	// sampling
 	{
 		id: "temperature",
 		_tab: 'sampling',
 		_group: 'sampling',
-		name: "Temperature",
-		title: "控制生成的随机性。值越低回答越严谨，值越高越具创意。\n设为 1 使用服务商默认值。",
+		name: "温度",
+		title: "控制生成的随机性。值越高越随机，这不等于更有创意。\n设为 1 使用服务商默认值。",
 		type: "number",
 		min: 0,
 		max: 2,
@@ -490,24 +464,12 @@ export const GLOBAL_SETTINGS = [
 		_tab: 'sampling',
 		_group: 'sampling',
 		name: "Top-P",
-		title: "核采样 (Nucleus Sampling)。仅从累积概率达到 P 的词元中选择，平衡连贯性与多样性。\n设为 1 使用服务商默认值。",
+		title: "仅从累积概率达到 P 的词元中选择。0.1 = 只选择概率最高的前 10% token。\n设为 1 使用服务商默认值。",
 		type: "number",
 		min: 0,
 		max: 1,
 		step: 0.01,
 		default: 1
-	},
-	{
-		id: "top_k",
-		_tab: 'sampling',
-		_group: 'sampling',
-		name: "Top-K",
-		title: "仅从概率最高的前 K 个词元中采样。防止模型产生生僻词。\n设为 0 使用服务商默认值。",
-		type: "number",
-		min: 0,
-		max: 100,
-		step: 1,
-		default: 0
 	},
 	{
 		id: "min_p",
@@ -522,56 +484,11 @@ export const GLOBAL_SETTINGS = [
 		default: 0
 	},
 	{
-		id: "frequency_penalty",
-		_tab: 'sampling',
-		_group: 'sampling',
-		name: "频率惩罚",
-		title: "基于词元出现的次数进行惩罚，降低重复用词，过高的值可能导致模型胡言乱语。\n设为 0 使用服务商默认值。",
-		type: "number",
-		min: -2,
-		max: 2,
-		step: 0.05,
-		default: 0
-	},
-	{
-		id: "presence_penalty",
-		_tab: 'sampling',
-		_group: 'sampling',
-		name: "存在惩罚",
-		title: "基于词元是否出现进行惩罚，鼓励模型谈论新话题，增加输出内容的广泛性。\n设为 0 使用服务商默认值。",
-		type: "number",
-		min: -2,
-		max: 2,
-		step: 0.05,
-		default: 0
-	},
-	{
-		id: "stop",
-		_tab: 'sampling',
-		_group: 'sampling',
-		name: "停止序列",
-		title: "生成过程中遇到这些字符立即停止。填写 JSON 数组。",
-		type: "input",
-		default: "",
-		placeholder: "[\"\\n\", \"User: \", \"###\"]",
-		pattern(value) {
-			let data = parseJson5(value);
-
-			if (!Array.isArray(data)) return "不是字符串数组";
-			for (const x of data)
-				if (typeof x !== "string")
-					return "不是字符串数组";
-
-			return [data];
-		},
-		load: (obj) => obj && inspect(obj)
-	},
-	{
 		id: "antiSlop",
 		_tab: 'sampling',
 		_group: 'sampling',
-		name: "AntiSlop采样",
-		title: "通过正则表达式禁止模型生成特定文本。填写 JSON 对象。\n比 logit_bias 更强大，支持递归回退。\n通常仅支持 vLLM / llama.cpp 等本地后端。\n暂不支持工具调用。",
+		name: "AntiSlop 采样",
+		title: "概率禁止模型生成符合正则列表的文本。填写 JSON 对象。\n通常仅支持自行部署的模型，且不支持工具调用。",
 		type: "textbox",
 		placeholder: "{\n\"(?:不是|不再是|不再|并非|没有)[^，。！？]{1,10}，而是\": 1.0\n}",
 		pattern(value) {
@@ -603,29 +520,42 @@ export const GLOBAL_SETTINGS = [
 		load: (obj) => obj && inspect(obj),
 	},
 	{
-		id: "logit_bias",
+		id: "stop",
 		_tab: 'sampling',
 		_group: 'sampling',
-		name: "词元偏置 (Logit Bias)",
-		title: "调整特定词元的概率。设置 100 会强制输出该词，-100 会完全禁用该词。通常用于引导模型使用或避开特定词汇。\n警告：应用于每个输出词元，因而没有描述的那么美好",
-		placeholder: "{\n  \"\\n\\n\": -100\n}",
-		type: "textbox",
+		name: "停止序列",
+		title: "生成过程中遇到这些字符立即停止。填写 JSON 数组。",
+		type: "input",
 		default: "",
+		placeholder: "[\"\\n\", \"User: \", \"###\"]",
 		pattern(value) {
 			let data = parseJson5(value);
 
-			if (!isPureObject(data)) return "只接受对象";
-			for (const k in data) {
-				const v = data[k];
-				if (typeof v !== "number")
-					return "概率必须是数字";
-			}
+			if (!Array.isArray(data)) return "不是字符串数组";
+			for (const x of data)
+				if (typeof x !== "string")
+					return "不是字符串数组";
 
+			return [data];
+		},
+		load: (obj) => obj && inspect(obj)
+	},
+	// sampling
+	{
+		_tab: ['sampling', 'model2'],
+		_group: 'model',
+		id: "additionalBody",
+		name: "自定义请求体",
+		title: "追加额外 JSON 请求体，覆盖软件默认值。",
+		type: "textbox",
+		placeholder: "{\n  \"stream_options\": { \"include_usage\": true },\n}",
+		pattern(value) {
+			let data = parseJson5(value);
+			if (!isPureObject(data)) return "必须是JSON对象";
 			return [data];
 		},
 		load: (obj) => obj && inspect(obj),
 	},
-	// sampling
 	// prompt
 	{
 		_db: true,
@@ -685,19 +615,12 @@ export const GLOBAL_SETTINGS = [
 	},
 	{
 		_tab: "customize",
-		name: "生成时",
-		type: "multiple",
-		choices: {
-			"自动展开思考过程": "expandThinkBlock",
-		}
-	},
-	{
-		_tab: "customize",
 		name: "更多选项",
 		type: "multiple",
 		choices: {
 			"检查更新": "checkUpdate",
 			"生成时防止睡眠": "wakelock",
+			"显示思考摘要": "showThinkingPreview",
 		},
 		title: {
 			"生成时防止睡眠": "生成回复期间，阻止系统睡眠，避免生成中断",
@@ -714,16 +637,6 @@ export const GLOBAL_SETTINGS = [
 			"浅色": "light",
 			"深色": "dark"
 		},
-	},
-	{
-		_tab: "customize",
-		id: "allowHTMLTags",
-		name: "允许在 Markdown 中渲染的 HTML 标签",
-		type: "multiple",
-		choices: {
-			"基本": "basic",
-			"样式": "style"
-		}
 	},
 	// customize
 	// 因为模块加载顺序的原因 data 整个模块被拆分到 data-exchange.js 和 PresetDropdown.jsx 了
@@ -755,13 +668,11 @@ export const GLOBAL_SETTINGS = [
 		type: "multiple",
 		choices: {
 			"请求审核": "reviewRequest",
-			"记录响应": "logSSE",
 			"临时对话": "temporaryChat",
 			"不立即发送": "reviewMessage",
 		},
 		title: {
 			"请求审核": "在API调用前预览请求体",
-			"记录响应": "在控制台输出原始SSE流",
 			"不立即发送": "点击发送按钮仅插入消息\n第二次点击请求LLM",
 		}
 	},

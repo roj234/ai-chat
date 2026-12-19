@@ -1,0 +1,56 @@
+
+.msg > .body > details {
+    position: relative;
+
+    & > summary {
+        display: flex;
+        align-items: center;
+        padding: var(--spacing-xs);
+        gap: var(--spacing-xs);
+        font-size: 13px;
+        color: var(--muted);
+        list-style: none;
+        /*overflow-wrap: anywhere;*/
+        font-variant-numeric: tabular-nums;
+        user-select: none;
+        cursor: pointer;
+        transition: background 0.2s ease;
+
+        &.-h {
+            border-radius: var(--border-radius-sm);
+
+            &:hover {
+                background: var(--chip-hover);
+            }
+        }
+
+        &::-webkit-details-marker { display: none; }
+        &:focus-visible { outline: 2px solid var(--focus); }
+
+        /*@media (pointer: coarse) { min-height: 36px; }*/
+
+        /*& > i { flex: none; font-size: 15px; line-height: 1; }*/
+
+        &:not(.-nc)::before {
+            content: '';
+            flex: none;
+            width: 6px;
+            height: 6px;
+            margin: 0 4px 0 2px;
+            border: solid currentColor;
+            border-width: 1.5px 1.5px 0 0;
+            transform-origin: center;
+            transform: rotate(45deg);
+            transition: transform .15s ease;
+        }
+        &.-nc {
+            padding-left: 20px;
+        }
+    }
+
+    &[open] {
+        > summary::before {
+            transform: rotate(135deg);
+        }
+    }
+}

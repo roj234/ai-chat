@@ -16,22 +16,14 @@
 		&:hover {
 			background: var(--chip-hover);
 		}
-	}
 
-	& > button > i {
-		font-size: 16px;
-	}
-
-	&:not(.done) > button > i {
-		animation: spin 1s linear infinite;
+		& > i {
+			font-size: 16px;
+		}
 	}
 
 	&.done > button > i {
 		color: var(--ap-green);
-	}
-
-	& .white {
-		color: var(--text);
 	}
 
 	& .chevron {
@@ -42,8 +34,8 @@
 	&.open .chevron {
 		transform: rotate(90deg);
 	}
-}
 
-.tool-group > button {
-	padding-left: 0;
+	&.tool-group > button {
+		padding-left: 0;
+	}
 }

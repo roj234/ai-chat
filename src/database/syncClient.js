@@ -383,7 +383,7 @@ export const initSync = (address) => new Promise((resolve, reject) => {
 						if (conv.bm_leaf != null) {
 							let bm = enableBranches(conv);
 							if (bm !== msgs && isCurrent) messages.value = bm;
-							bm.setLeaf(msgs[conv.bm_leaf] ?? msgs.at(-1), true);
+							bm.setLeaf(bm.raw[conv.bm_leaf] ?? bm.raw.at(-1), true);
 							if (isCurrent) $update(updateMessageUI);
 						} else {
 							// 刷新了也会自己关闭的，不管

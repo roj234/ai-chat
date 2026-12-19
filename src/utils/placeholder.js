@@ -52,10 +52,6 @@ export const resolvePlaceholder = async (id, cfg, conversation, src) => {
 			const d = new Date();
 			return d.getFullYear()+"-"+pad(d.getMonth()+1);
 		}
-
-		case "htmlTag": {
-			return cfg.allowHTMLTags.includes("basic") ? "\n- HTML tags in Markdown are supported, use HTML table for complex tables, details/summary for spoilers, and optional inline styles." : "";
-		}
 		default:
 			if (id[0] === ':') {
 				const preset = await kvListGet(PRESET_KVS_ID, id);

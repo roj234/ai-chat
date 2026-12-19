@@ -358,44 +358,38 @@ MessageRoles[DCP_ID] = {
 				let tools = m.tool_calls;
 
 				if (tools) {
-					const realTC = tools;
-					const realTR = m.tool_responses || [];
-
-					tools = [...realTC];
-					const tr = [...realTR];
-
+					const realTools = tools;
+					tools = [...realTools];
 					m.tool_calls = tools;
-					m.tool_responses = tr;
 
 					for (let j = tools.length - 1; j >= 0; j--) {
 						const tc = tools[j];
 						const name = tc.function.name;
 						if (name === 'Compress' || name === 'Marker') {
 							if (name === 'Compress') {
-								const result = tr[j];
+								const result = tc.result;
 								if (result?.success !== true) continue;
 								compressionCalls.push([getToolParameters(result, tc), result]);
 							} else {
-								realTC.splice(j, 1);
-								realTR.splice(j, 1);
+								// 真实删除
+								realTools.splice(j, 1);
 								markMessageDirty(messages[k]);
 							}
 
 							tools.splice(j, 1);
-							tr.splice(j, 1);
 						}
 					}
 
 					if (!compressionCalls.length) {
 						tools.push({
-							id: "Marker_" + seq,
+							id: "Marker_"+seq,
 							type: 'function',
 							function: {
 								name: "Marker",
 								arguments: "{}"
-							}
+							},
+							result: {success: true, content: `${messageId}`}
 						});
-						tr.push({success: true, content: `${messageId}`});
 					}
 
 					if (!tools.length) {

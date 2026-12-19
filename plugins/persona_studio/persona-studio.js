@@ -1,3 +1,4 @@
+import {HTMLTagWhitelist, renderMarkdownToElement} from "/src/markdown/markdown.js";
 import {
 	auxMainlyTouch,
 	config,
@@ -61,6 +62,7 @@ import {Icon_save} from "/src/components/Icons.jsx";
 import "./persona-studio.css";
 import {HighlightBox} from "/src/components/TextDiff.jsx";
 import {openCharacterViewer} from "./page/characterViewer.js";
+import {appendText} from "/src/inject-message.js";
 
 compileSchema(schema);
 
@@ -837,7 +839,7 @@ MessageRoles["st|char"] = {
 				if (!enabled) continue;
 
 				const msg = output[output.length - 1 - depth];
-				if (msg && (depth !== 0 || msg.role === "user")) insertText("\n\n"+applyMacro(content, macro), msg);
+				if (msg && (depth !== 0 || msg.role === "user")) appendText("\n\n"+applyMacro(content, macro), msg);
 			}
 		}
 		//endregion
@@ -872,7 +874,7 @@ MessageRoles["st|char"] = {
 			else if (book.position === "worldInfoAfter") worldInfoAfter += content;
 			else {
 				const target = findDepthTarget(book.role, book.depth);
-				if (target) insertText(content, target);
+				if (target) appendText(content, target);
 				else worldInfoAfter += content;
 			}
 		};
@@ -1113,7 +1115,7 @@ MessageRoles["assistant"] = {
 		defaultRenderContent(message, chunks, message.content);
 
 		const isRP = messages[0]?.[INST];
-		if (!isRP) return;
+		if (!isRP || isEditing(message)) return;
 
 		const preset = isRP.preset || unconscious(currentPreset);
 		if (!preset) return;
@@ -1122,7 +1124,25 @@ MessageRoles["assistant"] = {
 			const chunk = chunks[i];
 			if (chunk.type === "text") {
 				chunk.rpHook = (chunk.rpHook || 0) + 1;
-				chunk.text = applyRenderReplace(preset, chunk.text, messages.length - 1 - index);
+				const text = applyRenderReplace(preset, chunk.text, messages.length - 1 - index);
+				if (text !== chunk.text && /<style[\s>]/i.test(text)) {
+					chunks[i] = {
+						type: "html",
+						key: chunk.key,
+						rpHook: chunk.rpHook,
+						html() {
+							const host = <div className="md" />;
+							// FIXME 样式隔离：旧 ST 前端替换的样式表只作用于当前文本块。
+							renderMarkdownToElement(host/* host.attachShadow({mode: "open"}) */, text, {
+								allowedTags: new Set([...HTMLTagWhitelist, "style"]),
+								conversation: unconscious(selectedConversation)
+							});
+							return host;
+						}
+					};
+				} else {
+					chunk.text = text;
+				}
 				break;
 			}
 		}
@@ -1131,26 +1151,6 @@ MessageRoles["assistant"] = {
 		if (chunk.rpHook) keys.push(chunk.rpHook);
 	}
 };
-
-const IS_CLONED = debugSymbol("GeneratedByCharacter");
-const insertText = (text, msg) => {
-	const content = msg.content;
-	if (Array.isArray(content)) {
-		const last = content.at(-1);
-		if (last[IS_CLONED]) {
-			last.text += text;
-		} else {
-			msg.content = [...content, {
-				type: "text",
-				text: text,
-				[IS_CLONED]: true
-			}];
-		}
-	} else {
-		msg.content += text;
-	}
-};
-
 
 /**
  *

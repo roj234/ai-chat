@@ -88,6 +88,27 @@ export class EventBus {
 		return x.length ? Promise.all(x) : undefined;
 	}
 
+	/**
+	 * @template T
+	 * @param {string[]} event
+	 * @param {T} [first]
+	 * @param {any} [rest]
+	 * @return {T}
+	 */
+	decorate(event, first, ...rest) {
+		let set = this.#events.get(event);
+		if (set) for (const fn of set) {
+			try {
+				first = fn.call(null, first, event, ...rest);
+			} catch (e) {
+				console.error(e);
+				showToast("事件发送失败\n"+prettyError(e), 'error');
+			}
+		}
+
+		return first;
+	}
+
 	fire(event, data) {
 		const promise = this.post(event, data);
 		this.delete(event, true);

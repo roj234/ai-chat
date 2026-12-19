@@ -1,5 +1,5 @@
 import {getToolParameters, prefixTitle, registerToolset} from "/src/toolset.js";
-import {fileAccess, getChangeableFiles} from "../agent/index.js";
+import {fileAccess} from "../agent/index.js";
 import {
 	compileSchema,
 	JSON_POINTER_PATTERN,
@@ -90,9 +90,7 @@ Modes:
 			content: JSON.stringify(obj, null, 2),
 			overwrite: true
 		}, response, conv);
-		await getChangeableFiles(conv, path);
-
-		return "Successfully edited /"+jsonPointer.map(JSON.stringify).join("/");
+		return "Edited /"+jsonPointer.map(JSON.stringify).join("/");
 	},
 	title: prefixTitle("编辑JSON")
 };

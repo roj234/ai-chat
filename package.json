@@ -1,7 +1,7 @@
 {
 	"name": "ai-chat",
 	"private": true,
-	"version": "5.2.2",
+	"version": "5.3.0",
 	"type": "module",
 	"scripts": {
 		"dev": "ie dev",
@@ -16,7 +16,8 @@
 	"devDependencies": {
 		"unconscious": "^2.0.0",
 		"@roj234/shared": "^1.3.0",
-		"@roj234/mdstream": "^2.0.0",
+		"@roj234/mdstream": "^2.3.0",
+		"@roj234/deltatex": "^1.0.0",
 		"@roj234/logdb": "^1.0.0",
 		"@roj234/lru-cache": "^1.0.0",
 		"@roj234/web-audio-engine": "^1.0.0",
@@ -28,17 +29,13 @@
 		"@roj234/stream-json": "^1.0.0",
 		"@roj234/expresso": "^2.0.0",
 		"@roj234/svg-charts": "^1.0.0",
+		"@roj234/uconv": "^1.0.0",
+
 		"@roj234/vudom": "^0.1.0",
 
-		"katex": "^0.19.0",
 		"driver.js": "^1.4.0",
-		"fonteditor-core": "^2.6.3",
 		"highlight.js": "^11.11.1",
 		"postcss": "^8.5.8",
 		"postcss-value-parser": "^4.2.0"
-	},
-	"dependencies": {
-		"iconv-lite": "^1.0.0-alpha",
-		"remove-markdown": "0.6.3"
 	}
 }

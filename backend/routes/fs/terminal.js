@@ -1,4 +1,4 @@
-import iconv from "iconv-lite";
+import iconv from "@roj234/uconv";
 import {spawn} from "node:child_process";
 import {killProcess} from "./process.js";
 import {pathFilter} from './paths.js';

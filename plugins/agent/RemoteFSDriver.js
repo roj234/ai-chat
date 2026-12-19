@@ -3,7 +3,7 @@ import {connectBestServer, prettyError} from "/src/utils/utils.js";
 import {kvListSet} from "/src/database.js";
 import {ContentPart} from "/src/toolset.js";
 import {$computed, $state, unconscious} from "unconscious";
-import {FSE_NotFound, FSE_NotSupported, throwDOMException} from "/common/pure-utils.js";
+import {FSE_IsDir, FSE_NotFound, FSE_NotSupported, throwDOMException} from "/common/pure-utils.js";
 
 export const BACKEND_SERVER_KVLIST_ID = "fs_backend_uri";
 
@@ -142,6 +142,7 @@ export const createRemoteFileSystem = (baseUrl, pat, fileBase, cap) =>
 		if (method === 'HEAD') {
 			await response.body?.cancel();
 			if (status === 404) throwDOMException("文件不存在", FSE_NotFound);
+			if (status === 403) throwDOMException("EISDIR", FSE_IsDir);
 			return {
 				lastModified: Date.parse(response.headers.get('last-modified')),
 				// 反向代理比如 nginx 启用 gzip 会把这个抹了

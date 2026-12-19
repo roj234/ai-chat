@@ -1,7 +1,7 @@
 import {fileAccess} from "./Mounts.js";
 import {getToolParameters, prefixTitle} from "/src/toolset.js";
 import {trackProcess} from "./RemoteFSEvent.js";
-import {lightSync, loadLanguage} from "/src/markdown/highlight.js";
+import {lightAsync, loadLanguage} from "/src/markdown/highlight.js";
 import {Wait} from "../gm_kit/Wait.js";
 import {prettyError} from "/src/utils/utils.js";
 
@@ -37,7 +37,7 @@ const Spawn = {
 	description: `Run without shell interpretation. Prefer for complex arguments.`,
 	interactive: "secure",
 	script: execTracker("spawn"),
-	title: prefixTitle("运行程序:", "explanation"),
+	title: prefixTitle("程序:", "explanation"),
 	parallel: true,
 
 	parameters: {
@@ -103,7 +103,7 @@ const Shell = {
 	description: `Run shell commands. Supports pipes, redirection and built-in tools.`,
 	interactive: "secure",
 	script: execTracker("shell"),
-	title: prefixTitle("执行命令:", "explanation"),
+	title: prefixTitle("命令:", "explanation"),
 	parallel: true,
 	renderInput(ctx, box, tc) {
 		const args = getToolParameters(ctx, tc);
@@ -113,9 +113,7 @@ const Shell = {
 
 		const code = str+args.command;
 		box.innerText = code;
-		loadLanguage('bash').then(name => {
-			box.innerHTML = lightSync(code, name);
-		})
+		loadLanguage('bash').then(name => lightAsync(code, name, (tokens) => box.innerHTML = tokens, () => !box.isConnected, false));
 	},
 
 	parameters: {

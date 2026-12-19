@@ -1,5 +1,5 @@
 import {registerToolset} from "/src/toolset.js";
-import {EditableMessageRoles, EVENT_BUS, MessageRoles} from "/src/states.js";
+import {EditableMessageRoles, EVENT_BUS, finishReasonOf, MessageRoles} from "/src/states.js";
 import {getImmediateMessages} from "/src/database.js";
 import {JsonEditor} from "/src/components/JsonEditor.jsx";
 
@@ -30,7 +30,7 @@ EVENT_BUS.on('beforeSend', (conv) => {
 
 		const lastMessage = messages.at(-1);
 		const now = Date.now();
-		if (lastMessage && lastMessage.time && lastMessage.role === 'assistant' && lastMessage.finish_reason === 'stop' && now - lastMessage.time > STEP) {
+		if (finishReasonOf(lastMessage) === 'stop' && lastMessage.time && now - lastMessage.time > STEP) {
 			messages.push({
 				role: TIME_SENSE_ROLE,
 				time: now,

@@ -8,7 +8,6 @@
 import {messages} from "/src/states.js";
 import {registerToolset} from "/src/toolset.js";
 import {submitUserChatMessage} from "/src/api-request.js";
-import {unconscious} from "unconscious";
 import {markMessageDirty} from "/src/database.js";
 
 const prompt2 = `<Follow-up-Suggestions>
@@ -147,33 +146,23 @@ const SuggestFollowups = {
 	script({suggestions}, response) {
 		response.options = suggestions;
 	},
-	renderer(response, frozen, message) {
-		const removeToolCall = () => {
-			const value = unconscious(messages);
-			for (let i = value.length - 1; i >= 0; i --){
-				const msg = value[i];
-				const toolResponses = msg.tool_responses;
-				if (!toolResponses) continue;
-
-				const selfIndex = toolResponses.indexOf(response);
-				if (selfIndex < 0) return;
-
-				if (selfIndex === 0 && toolResponses.length === 1) {
-					delete msg.tool_calls;
-					delete msg.tool_responses;
-					msg.finish_reason = "stop";
-				} else {
-					toolResponses.splice(selfIndex, 1);
-					msg.tool_calls.splice(selfIndex, 1);
-				}
-				markMessageDirty(msg);
+	renderer(response, frozen, tool, message) {
+		const removeSelf = () => {
+			const calls = message.tool_calls;
+			const index = calls?.indexOf(tool) ?? -1;
+			if (index < 0) return;
+			if (calls.length === 1) {
+				delete message.tool_calls;
+			} else {
+				calls.splice(index, 1);
 			}
+			markMessageDirty(message);
 		};
 
-		if (frozen) { removeToolCall(); return; }
+		if (frozen) { removeSelf(); return; }
 
-		const chooseMessage = (content) => {
-			removeToolCall();
+		const choose = (content) => {
+			removeSelf();
 			messages.push({role: 'user', content, time: Date.now()});
 			submitUserChatMessage();
 		}
@@ -182,7 +171,7 @@ const SuggestFollowups = {
 			{response.options.map(({prompt, icon}) => (
 				<button
 					className="choice-item"
-					onClick={() => chooseMessage(prompt)}
+					onClick={() => choose(prompt)}
 				>
 					<span className={FOLLOWUP_ICON_MAP[icon]}>{prompt}</span>
 				</button>

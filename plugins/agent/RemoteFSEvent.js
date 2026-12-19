@@ -7,7 +7,6 @@ import {injectMessages} from "/src/inject-message.js";
 import {DI, DID_INPUT_BOX_POSITION, onLoad} from "/src/hooks.js";
 import {BackgroundProcessList} from "./BackgroundProcessList.jsx";
 import {cloneNamed} from "/src/utils/utils.js";
-import "./RemoteFSEvent.css";
 import {PROCESS_EXIT_ROLE} from "./RemoteFS_ProcessExit.js";
 
 const OWNER = debugSymbol("Owner");

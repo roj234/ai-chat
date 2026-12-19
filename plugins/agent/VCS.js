@@ -1,5 +1,5 @@
 import {registerToolset} from "/src/toolset.js";
-import {EVENT_BUS} from "/src/states.js";
+import {EVENT_BUS, finishReasonOf} from "/src/states.js";
 import {debugSymbol} from "unconscious";
 import {getImmediateMessages, markMessageDirty, updateConversation} from "/src/database.js";
 import {fileAccess} from "./Mounts.js";
@@ -64,7 +64,7 @@ EVENT_BUS.on('loopResp', conv => {
 	const messages = getImmediateMessages(conv);
 	const last = messages.at(-1);
 
-	if (last.role === 'assistant' && last.finish_reason === 'stop' && null == last.vcsRevision) {
+	if (finishReasonOf(last) === 'stop' && null == last.vcsRevision) {
 		let vcsRevision = makeRevision();
 		return callVCS({
 			mode: VCS_COMMIT,

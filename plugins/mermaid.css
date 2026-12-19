@@ -1,0 +1,53 @@
+:where(.pele) {
+	--pele-font: system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+	--pele-font-mono: ui-monospace, Consolas, monospace;
+	--pele-radius: 7px;
+	--pele-zoom-top: 32px;
+	--pele-zoom-right: 3px;
+}
+
+:root, [data-theme="light"] {
+	--pele-bg: #FCFDFE;
+	--pele-fg: #172D3A;
+	--pele-muted: #536975;
+	--pele-line: #496778;
+	--pele-surface: #EBF3F7;
+	--pele-surface-alt: #DBEAF1;
+	--pele-border: #829EAE;
+	--pele-accent: #006E69;
+	--pele-series-1: #3467C5;
+	--pele-series-2: #008579;
+	--pele-series-3: #C56335;
+	--pele-series-4: #8354B5;
+	--pele-series-5: #BA426D;
+	--pele-series-6: #49813C;
+	--pele-series-7: #9D7315;
+	--pele-series-8: #287A97;
+}
+[data-theme="dark"] {
+	--pele-bg: #121922;
+	--pele-fg: #E0EDF4;
+	--pele-muted: #A2B8C6;
+	--pele-line: #91ADBE;
+	--pele-surface: #203040;
+	--pele-surface-alt: #2C4053;
+	--pele-border: #607F94;
+	--pele-accent: #64D6C5;
+	--pele-series-1: #83ACFF;
+	--pele-series-2: #55D5BC;
+	--pele-series-3: #F6A36F;
+	--pele-series-4: #C2A1FA;
+	--pele-series-5: #F68EB1;
+	--pele-series-6: #9BD581;
+	--pele-series-7: #E8C465;
+	--pele-series-8: #6AC9E8;
+}
+
+pre[lang="mermaid"] {
+	background: transparent;
+}
+
+code.mermaid {
+	display: flex;
+	justify-content: center;
+}

@@ -1,5 +1,5 @@
 import {$asyncState, $foreach, $state, $update, unconscious} from "unconscious";
-import {createMarkdownStream, HTMLTagKinds, renderMarkdownToElement} from "/src/markdown/markdown.js";
+import {createStreamingMarkdownParser, HTMLTagWhitelist, renderMarkdownToElement} from "/src/markdown/markdown.js";
 import {sseFetch} from "/common/fetch-utils.js";
 import "/src/database.js";
 import {requestBackend} from "/src/database/remoteDB.js";
@@ -96,7 +96,8 @@ Only output the translation result, no explanations, no additional text.`,
 	});
 
 	let accumulated = '';
-	const parser = createMarkdownStream();
+	let parser = createStreamingMarkdownParser(element, {});
+	element.replaceChildren();
 
 	try {
 		await sseFetch(url, {
@@ -109,7 +110,7 @@ Only output the translation result, no explanations, no additional text.`,
 			const delta = chunk.choices?.[0]?.delta?.content;
 			if (delta) {
 				accumulated += delta;
-				parser(accumulated, element);
+				parser.write(delta);
 			}
 		});
 	} catch (err) {
@@ -119,7 +120,7 @@ Only output the translation result, no explanations, no additional text.`,
 		}
 		throw err;
 	} finally {
-		parser(null, null);
+		if (!signal.signal.aborted) parser?.end();
 	}
 
 	return accumulated;
@@ -147,7 +148,7 @@ async function saveCard(name) {
 	}
 }
 
-const allowedTags = new Set([...HTMLTagKinds.basic, ...HTMLTagKinds.style, "link"]);
+const allowedTags = new Set([...HTMLTagWhitelist, "style", "link"]);
 
 async function showDetail(c) {
 	const text = c.creatorNotes || c.description;

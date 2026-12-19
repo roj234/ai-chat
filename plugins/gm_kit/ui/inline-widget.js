@@ -3,7 +3,7 @@ import {prettyError} from "/src/utils/utils.js";
 import {callFileSystemFunc, createFileSystem} from "/plugins/agent/index.js";
 import {AS_IS, debugSymbol} from "@roj234/shared";
 import {TemplateFormatter} from "/common/template-formatter.js";
-import {createStreamingMarkdownParser, HTMLTagKinds, renderMarkdownToElement} from "/src/markdown/markdown.js";
+import {createStreamingMarkdownParser, HTMLTagWhitelist, renderMarkdownToElement} from "/src/markdown/markdown.js";
 import {EVENT_BUS} from "/src/states.js";
 
 const STATE = debugSymbol("Widget");
@@ -11,7 +11,7 @@ const CACHE = debugSymbol("WidgetCache");
 
 EVENT_BUS.on('convCacheClear', conv => {delete conv[CACHE];});
 
-const allowedTags = new Set([...HTMLTagKinds.basic, ...HTMLTagKinds.style]);
+const allowedTags = new Set([...HTMLTagWhitelist, 'style']);
 
 registerCodeBlockRenderer("widget", (text, language, node, is_finished, context) => {
 	const conv = context.conversation;

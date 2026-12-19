@@ -11,7 +11,6 @@ import {prettyTime} from "unconscious/common/Utils.js";
 import {DiffHeader, HighlightBox, makeDiff, TextDiff} from "/src/components/TextDiff.jsx";
 import {markMessageDirty} from "/src/database.js";
 import {normalizePath} from "@roj234/shared/path";
-import {getChangeableFiles} from "./overwrite-monitor.js";
 import {shellPrompt, shellTools} from "./RemoteFSShell.js";
 import {vcsAvailableKey, vcsEnabledKey} from "./VCS.js";
 import {resolvePreset} from "/src/presets.js";
@@ -22,7 +21,7 @@ const DIFF_CACHE = debugSymbol("Diff");
  *
  * @param {string} prefix
  * @param {function(Record<string, string>): import("unconscious/common/text-diff.d.ts").DiffOp[]} fn
- * @return {function(OpenAI.ToolCall, AiChat.ToolResponse): JSX.Element}
+ * @return {function(OpenAI.ToolCall, AiChat.ToolResult): JSX.Element}
  */
 const diffTitleRenderer = (prefix, fn) => (req, ctx) => {
 	const par = getToolParameters(ctx, req);
@@ -34,7 +33,7 @@ const diffTitleRenderer = (prefix, fn) => (req, ctx) => {
 /**
  *
  * @param {function(Record<string, string>): import("unconscious/common/text-diff.d.ts").DiffOp[]} fn
- * @return {function(AiChat.ToolResponse, HTMLElement, OpenAI.ToolCall): JSX.Element}
+ * @return {function(AiChat.ToolResult, HTMLElement, OpenAI.ToolCall): JSX.Element}
  */
 const diffContentRenderer = (fn) => (ctx, box, tc) => {
 	if (ctx.success !== true || !ctx.content) return false;
@@ -93,9 +92,7 @@ const Read = {
 			if (hasImageCapability) return InspectImage.script(par, resp, conv);
 		}
 
-		const content = await readFile(par, resp, conv);
-		await getChangeableFiles(conv, par.path);
-		return content;
+		return readFile(par, resp, conv);
 	},
 	title: prefixTitle("读取"),
 	renderOutput(ctx, box, toolIsRunning, tc) {
@@ -163,13 +160,7 @@ const Write = {
 	name: "Write",
 	description: "Write a file.",
 	parallel: true,
-	async script(par, ctx, conv) {
-		let changeable = await getChangeableFiles(conv);
-		if (changeable.has(par.path)) par = { ...par, overwrite: true };
-		const result = await writeFile(par, ctx, conv);
-		changeable.add(par.path);
-		return result;
-	},
+	script: writeFile,
 	title: (req, ctx) => {
 		const par = getToolParameters(ctx, req);
 		let diff = ctx[DIFF_CACHE];
@@ -264,6 +255,8 @@ const Patch = {
 		const changes = parseUnifiedHunk(par.diff);
 		if (!changes.length) throw ("Patch contains no valid hunks");
 
+		// TODO supports multiple files "5/10 success"
+
 		return patchHandler({
 			path: par.path,
 			changes
@@ -347,7 +340,6 @@ const CopyMove = {
 	description: "Copy or move a file/directory",
 	async script(par, ctx, conv) {
 		await smartCopyMove(par, ctx, conv);
-		await getChangeableFiles(conv, par.dest);
 		return 'Success';
 	},
 	title(req, ctx) {
@@ -452,9 +444,7 @@ b.txt
  */
 const Mounts = {
 	name: "Mounts",
-	description: `List all mounted VFSs
-Return: \`"<mount-point>" (type=, remote_path=, label=, ...attributes)\`.
-Mount new VFS (new workspace, or even another computer) via user gesture: \`[Mount ~/laptop](aint-cmd://mount laptop)\`.`,
+	description: `List mounted filesystems and how to request a new mount.`,
 	title: () => "列出文件系统",
 
 	async script(_, resp, conv) {
@@ -481,7 +471,11 @@ Mount new VFS (new workspace, or even another computer) via user gesture: \`[Mou
 			if (fs_ACL) str += `, hasAccessController`;
 			s += str+')';
 		}
-		return s;
+		return s+`
+
+To request a new mount, show the user a link:
+[Mount ~/laptop](<aint-cmd://mount laptop>)
+The user must click the link to mount a folder or another computer.`;
 	},
 };
 //endregion
@@ -608,13 +602,13 @@ COMMAND_REGISTRY['fsync'] = [
 		const list = fileAccess('list');
 		const readFiles = new Map;
 		messages.forEach(m => {
-			const tr = m.tool_responses;
 			const tc = m.tool_calls;
-			if (tr) for (let i = 0; i < tr.length; i++) {
-				const fn = tc[i].function.name;
+			if (tc) for (let i = 0; i < tc.length; i++) {
+				const tool = tc[i];
+				const fn = tool.function.name;
 				if (fn === "Read" || fn === "Edit" || fn === "Write" || fn === "Append" || fn === "Patch" || fn === "Stat") {
-					const arg = getToolParameters(tr[i], tc[i], true);
-					readFiles.set(normalizePath(arg.path).join('/'), 1);
+					const arg = getToolParameters(tool.result, tool, true);
+					if (arg?.path) readFiles.set(normalizePath(arg.path).join('/'), 1);
 				}
 			}
 		});

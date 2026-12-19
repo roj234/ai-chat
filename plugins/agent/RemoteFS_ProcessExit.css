@@ -1,0 +1,51 @@
+
+/* ==================== 进程退出卡片组件 ==================== */
+.pe-card {
+	/* 卡片头部（折叠态可见部分） */
+	.-header {
+		.-l {
+			min-width: 0; /* 确保内部文字可以 text-overflow */
+			flex: 1;
+		}
+
+		.-r {
+			flex-shrink: 0;
+			font-family: var(--code-font);
+		}
+	}
+
+	/* ==================== 展开后的详情 ==================== */
+	.-body {
+		margin-left: 8px;
+		border-left: 2px solid var(--accent);
+		color: var(--muted);
+
+		padding: 4px 0 4px 10px;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		font-size: 13px;
+
+		.-logs-header {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+		}
+
+		.ghost {
+			display: inline-flex;
+			gap: 2px;
+
+			font-size: 12px;
+			color: var(--muted);
+		}
+
+		.textDiff {
+			border: 1px solid var(--border);
+			border-radius: 6px;
+			max-height: 220px;
+			overflow-y: auto;
+			font-size: 12px;
+		}
+	}
+}

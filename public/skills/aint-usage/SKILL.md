@@ -49,7 +49,7 @@ disable-model-invocation: true
 
 ### 系统提示词与占位符
 系统提示词可随时修改，作用于所有**不使用助手**的会话。支持以下占位符：
-- `{{model}}`、`{{modelPrompt}}`、`{{tools}}`、`{{mdfmt}}`、`{{htmlTag}}`、`{{month}}`、`{{language}}`
+- `{{model}}`、`{{modelPrompt}}`、`{{tools}}`、`{{mdfmt}}`、`{{month}}`、`{{language}}`
 - `{{:_xxx}}`：引用名为 `_xxx` 的预设中的系统提示词
 - `{{file:工作区文件路径}}`：注入文件内容
 - `{{skill:技能名称}}`：注入技能内容
@@ -61,7 +61,7 @@ You are {{model}}, a helpful assistant.
 {{modelPrompt}}
 {{tools}}
 <markdown-format>
-{{mdfmt}}{{htmlTag}}
+{{mdfmt}}
 </markdown-format>
 <date>{{month}}</date>
 {{#AGENTS.md}}

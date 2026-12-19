@@ -86,7 +86,7 @@ export const USER_PROMPT = debugSymbol("RealPrompt");
 
 EditableMessageRoles.add(USER_PROMPT_ROLE);
 MessageRoles[USER_PROMPT_ROLE] = {
-	name: "提示块",
+	name: "提示词模板",
 	compose(self, output) {
 		const prompt = self[USER_PROMPT] ?? self.prompt;
 		if (prompt) {
@@ -102,14 +102,13 @@ MessageRoles[USER_PROMPT_ROLE] = {
 		const prompt = self[USER_PROMPT] ?? self.prompt;
 		if (prompt) {
 			chunks.push({
-				type: "think",
-				think: {
-					title: "显示完整内容",
-					content: prompt
-				}
+				type: "cmd",
+				title: "显示完整内容",
+				text: prompt
 			});
 		} else {
 			self.role = "user";
+			markMessageDirty(self);
 		}
 		defaultRenderContent(self, chunks, self.content);
 	}

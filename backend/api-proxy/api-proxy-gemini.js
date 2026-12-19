@@ -104,10 +104,10 @@ function convertParts(content, parts, role) {
 					throw bad(`Unsupported ${role} content part: ${part.type}`);
 				case 'text':
 					parts.push({text: part.text});
-					break;
+				break;
 				case 'image_url':
 					parts.push(convertImageUrl(part.image_url?.url, 'image'));
-					break;
+				break;
 				case 'input_audio': {
 					const fmt = part.input_audio?.format;
 					parts.push({
@@ -121,6 +121,8 @@ function convertParts(content, parts, role) {
 			}
 		});
 }
+
+const FORMAT = 'google-gemini-v1';
 
 /**
  * @param {OpenAI.ChatCompletionRequest} body validated inbound body.
@@ -174,15 +176,14 @@ export function convertGeminiRequest(body) {
 		}
 
 		const parts = [];
-
-		let signature = '';
+		const signatures = [];
 
 		const details = m.reasoning_details;
 		if (details) {
 			for (const detail of details) {
-				if (detail.format === 'google-gemini-v1') {
+				if (detail.format === FORMAT) {
 					if (detail.type === 'reasoning.encrypted') {
-						signature = detail.data;
+						signatures.push(detail.data);
 						break;
 					}
 				}
@@ -195,9 +196,10 @@ export function convertGeminiRequest(body) {
 
 		const isModel = role === 'assistant';
 
-		if (m.tool_calls) {
-			for (let i = 0; i < m.tool_calls.length; i++){
-				const call = m.tool_calls[i];
+		const toolCalls = m.tool_calls;
+		if (toolCalls?.length) {
+			for (let i = 0; i < toolCalls.length; i++){
+				const call = toolCalls[i];
 				const id = call.id;
 				const name = call.function.name;
 				toolIdToName[id] = name;
@@ -205,13 +207,27 @@ export function convertGeminiRequest(body) {
 					functionCall: { args: JSON.parse(call.function.arguments), id, name },
 				};
 
-				if (i === 0) arg.thoughtSignature = signature || 'skip_thought_signature_validator';
+				if (i === 0) arg.thoughtSignature = signatures[0] || 'skip_thought_signature_validator';
 
 				parts.push(arg);
 			}
-		} else if (signature && isModel) {
-			const last = parts.at(-1);
-			if (last) last.thoughtSignature = signature;
+		} else if (signatures.length && isModel) {
+			const isImage = p => p.inlineData?.mimeType?.startsWith('image/');
+
+			if (parts.some(isImage)) {
+				let j = 0;
+				for (let i = 0; i < parts.length; i++){
+					const part = parts[i];
+					if (i === 0 || isImage(part)) {
+						if (signatures[j]) part.thoughtSignature = signatures[j];
+						else throw bad('Signature count mismatch');
+						j++;
+					}
+				}
+			} else {
+				const last = parts.at(-1);
+				if (last) last.thoughtSignature = signatures[0];
+			}
 		}
 
 		if (!parts.length) throw bad('Empty message');
@@ -462,7 +478,7 @@ export async function geminiProxyHandler(body, target, logPath, ctx, moderationH
 						reasoning_details: [{
 							index: signatureIndex++,
 							type: 'reasoning.encrypted',
-							format: 'google-gemini-v1',
+							format: FORMAT,
 							data: thoughtSignature,
 						}]
 					}, extra);
@@ -487,11 +503,14 @@ export async function geminiProxyHandler(body, target, logPath, ctx, moderationH
 				}
 
 				if (part.thought) {
+					// 总结思维链不需要回传
+					// emit({ reasoning: part.text }, extra);
+
 					emit({
 						reasoning_details: [{
 							index: 0,
 							type: 'reasoning.text',
-							format: 'google-gemini-v1',
+							format: FORMAT,
 							text: part.text,
 						}]
 					}, extra);

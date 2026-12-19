@@ -21,7 +21,8 @@ import {Icon_MCP} from "/src/components/Icons.jsx";
 const mcps = $state([]);
 let registeredMcps;
 
-PLACEHOLDERS["mdfmt"] = `- Code fences: add meta (\`\`\`html name="index.html") to make it previewable/downloadable; omit for plain snippets.`;
+PLACEHOLDERS["mdfmt"] = `- Add a filename to code fences (e.g. \`\`\`html name="index.html") for preview/download. Omit it for snippets.
+- Markdown supports basic HTML and inline style attributes. Use <table> for complex tables and <details>/<summary> for collapsible content.`;
 
 const refreshTools = $derived(selectedConversation.ready);
 const currentTools = $computed(() => {
@@ -308,6 +309,7 @@ CUSTOM_CONTROLS.push(
 
 			openWindow({
 				id: "toolManager",
+				reuse: true,
 				icon: <i className='ri-tools-line'/>,
 				title: "工具、技能与 MCP 服务器",
 				actions: <button className="btn ghost add-mcp" title="添加MCP服务器" onClick={() => addOrEditMCPServer()}><Icon_MCP /><i className="ri-add-line"/></button>,

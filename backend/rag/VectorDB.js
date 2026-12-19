@@ -7,7 +7,7 @@ import {
 	SEMANTIC_SEARCH_EMBEDDING_SIZE
 } from "../config.js";
 import {TopK} from "./TopK.js";
-import removeMd from "remove-markdown";
+import {embeddingText} from "./preprocess.js";
 import {float16ToFloat32Bits, float32ToFloat16Bits} from "./fp16.js";
 
 const ID_LENGTH = 16;
@@ -56,7 +56,7 @@ function chunkText(text) {
  * @return {Promise<Float32Array>}
  */
 export async function getEmbedding(text) {
-	text = removeMd(text);
+	text = embeddingText(text);
 	text = chunkText(text);
 
 	const response = await fetch(SEMANTIC_SEARCH_API_BASE, {

@@ -21,33 +21,9 @@ if (!IS_ANDROID_BUILD) createMediaState('(max-width: 768px)', (v) => auxSmallScr
 createMediaState('(pointer: coarse)', (v) => auxMainlyTouch = v);
 createMediaState('(any-pointer: none)', (v) => auxKeyboardOnly = v);
 
-/**
- *
- * @type {{
- * completionTemplate: function(OpenAI.Message[]): string,
- * }}
- */
-export const state = {};
-
-
 export const MessageCopyHandler = debugSymbol("MessageCopy");
 
-/**
- * @type {Record<string, AiChat.DnD.CustomMessageRole>}
- */
-export const MessageRoles = {};
-export const EditableMessageRoles = new Set(["system", "user", "assistant"]);
-
-/**
- * @param {string} role
- * @return {boolean}
- */
-export const isUserMessage = ({role}) => role === 'user' || MessageRoles[role]?.role === 'user';
-/**
- * @param {string} role
- * @return {boolean}
- */
-export const isAssistantMessage = ({role}) => role === 'assistant' || MessageRoles[role]?.role === 'assistant';
+export {MessageRoles, EditableMessageRoles, isUserMessage, isAssistantMessage, finishReasonOf} from './message-roles.js';
 
 export const inputText = $state("");
 
@@ -57,7 +33,6 @@ export const inputText = $state("");
  */
 export const config = $store("config", {
 	modalities: [],
-	allowHTMLTags: ["basic"],
 }, {persist: true});
 
 /**
@@ -216,6 +191,7 @@ export const LOG_CACHE = debugSymbol("BillingLog");
 export const BRANCH_MANAGER = debugSymbol("BranchManager");
 export const LOCKED = debugSymbol("ServerLocked");
 export const CURRENT_EDITING = debugSymbol("EditingNow");
+export const STREAM_SIGNAL = debugSymbol("StreamSignal");
 
 /** @param {AiChat.Conversation} conv */
 export const updateMessageIf = (conv) => {

@@ -1,10 +1,62 @@
 import {showToast} from "./components/Layer.js";
-import {config} from "./states.js";
 import {$state, debugSymbol, isReactive} from "unconscious";
 
 const RAW_MESSAGE = debugSymbol("RAW_MESSAGE");
 const LOOKBEHIND = 512;
 
+export const attachAntiSlopPresets = (row, item) => {
+	const input = row.querySelector('textarea');
+	const select = <select title='AntiSlop 预设' />;
+	let schedule;
+	let hasError;
+	const mo = new MutationObserver((mutations) => {
+		clearTimeout(schedule);
+		button.disabled = hasError = input.classList.contains('invalid');
+		button.textContent = '追加选定项';
+	});
+	mo.observe(input, {attributes: true});
+
+	let antiSlopPresets = {};
+	const io = new IntersectionObserver(async (entries) => {
+		if (entries.at(-1).isIntersecting) {
+			io.disconnect();
+			antiSlopPresets = (await import("/media/AntiSlop-presets.js")).default;
+			for (const [id, {description, patterns}] of Object.entries(antiSlopPresets)) {
+				select.add(new Option(description + ' · ' + Object.keys(patterns).length + ' 条', id));
+			}
+		}
+	});
+	io.observe(select);
+
+	const button = <button className="btn ghost sm" onClick={() => {
+		button.disabled = true;
+		try {
+			const result = input.value.trim() ? item.pattern(input.value) : [{}];
+			if (!Array.isArray(result)) return
+
+			const current = result[0];
+			const merged = {...antiSlopPresets[select.value].patterns, ...current};
+			const count = Object.keys(merged).length - Object.keys(current).length;
+			if (count) {
+				input.value = JSON.stringify(merged, null, 2);
+				input.dispatchEvent(new Event('input', {bubbles: true}));
+				input.dispatchEvent(new Event('change', {bubbles: true}));
+			}
+			button.textContent = count ? '新增 '+count+' 条' : '规则已全部存在';
+		} catch (error) {
+			button.textContent = '请先修正语法';
+		}
+		schedule = setTimeout(() => {
+			button.disabled = hasError;
+			button.textContent = '追加选定项';
+		}, 1000);
+	}}>追加选定项</button>;
+
+	input.before(<div className="row">
+		{select}
+		{button}
+	</div>);
+};
 /**
  *
  * @param {number} topP
@@ -70,7 +122,7 @@ export const createAntiSlopSampler = (topP, minP, patterns, context, window = 10
 	const history = [];
 
 	/**
-	 * @param {OpenAI.TextChoice | OpenAI.ChatChoice} chunk
+	 * @param {OpenAI.ChatChoice} chunk
 	 * @param {AiChat.AssistantMessage} message
 	 * @return true | undefined
 	 */
@@ -78,11 +130,18 @@ export const createAntiSlopSampler = (topP, minP, patterns, context, window = 10
 		const logprobs_list = chunk.logprobs?.content;
 		if (!logprobs_list) return;
 
-		// 到底应该接受logprobs还是content？我的分支貌似已经修了这问题
-		if (!chunk.delta?.content && !chunk.delta?.reasoning_content) return;
+		// llama.cpp 有时不生成文本也返回概率，现在修了吗？
+		if (!chunk.delta?.content && !chunk.delta?.reasoning_content && !chunk.delta.reasoning) return;
+
+		const contentArr = message.content.at(-1);
+		if (!contentArr) return;
+		if (contentArr.type !== 'text') {
+			displayToast("AntiSlop 不支持的内容结构！这是未来的开源模型吗？");
+			return;
+		}
 
 		/** @type {string} */
-		let content = message[RAW_MESSAGE] ?? ((message.think?.content || "") + message.content);
+		let content = message[RAW_MESSAGE] ?? ((message.think?.content || "") + contentArr.text);
 		const isThinking = isReactive(message.think);
 
 		for (const logprobs of logprobs_list) {
@@ -185,17 +244,16 @@ export const createAntiSlopSampler = (topP, minP, patterns, context, window = 10
 								let tend = message.think.content.length;
 								if (start < tend) {
 									message.think.content = newPrefix;
-									message.content = '';
+									contentArr.text = '';
 								} else {
 									message.think.content = newPrefix.slice(0, tend);
-									message.content = newPrefix.slice(tend);
+									contentArr.text = newPrefix.slice(tend);
 								}
 							}
 						} else {
-							message.content = newPrefix;
+							contentArr.text = newPrefix;
 						}
 
-						config.canPrefill = true;
 						context.retry();
 						return true;
 					}

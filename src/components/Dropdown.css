@@ -162,10 +162,10 @@
         justify-content: space-between;
         align-items: center;
 
-        &:hover, &:focus-within {
+        &:hover/*, &:focus-within*/ {
             background: var(--chip-bg);
             color: var(--text) !important;
-            border-color: var(--muted);
+            border-color: var(--muted) !important;
         }
 
         &.selected {

@@ -5,6 +5,19 @@ import {compressBase64, compressStr, decompressStr} from "./cmplIdCompression.js
 
 // 注意，这些schema只能追加，规则和protobuf相同
 const finish_reason = ["finish_reason", null, ["stop", "length", "tool_calls", "error", "interrupt"]];
+const tool_schema = [];
+tool_schema.push(
+	"id",
+	["type", null, ["function"]],
+	["function", ["name", "arguments"]],
+	["result",
+		[
+			"time", "content", "success", "duration",
+			["delegatedCalls", tool_schema],
+		],
+	],
+);
+
 const message_schema = [];
 message_schema.push(
 	["role", null, ["system", "user", "assistant"]],
@@ -41,19 +54,9 @@ message_schema.push(
 			"data", "signature", "summary"
 		]
 	],
-	["tool_calls",
-		[
-			"id",
-			["type", null, ["function"]],
-			["function", ["name", "arguments"]]
-		]
-	],
-	["tool_responses",
-		[
-			"time", "content", "success", "duration",
-			["delegatedCalls", message_schema],
-		],
-	],
+	["tool_calls", tool_schema],
+	// 保留旧槽位供独立迁移脚本解码，委托调用以前也是消息结构。
+	["tool_responses", ["time", "content", "success", "duration", ["delegatedCalls", message_schema]]],
 	"label",
 	"parent",
 	"folded",
@@ -64,7 +67,7 @@ conversation_schema.push(
 	"activatedModules", "tools", "grantedTools",
 	"bm_leaf",
 	"resumeParent", "resumeId",
-	"roleId", "contextUsage",
+	"callback", "contextUsage",
 	// FileSystem
 	["mnt", conversation_schema],
 	["fs_type", null, ['db', 'api', 'local', 'config', 'opfs', 'vfs']],

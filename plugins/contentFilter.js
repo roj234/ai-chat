@@ -5,8 +5,8 @@ import {createReactiveJSON, createReactiveMarkdown} from "/common/ReactiveJSON.j
 import {openMenu, showToast} from "/src/components/Layer.js";
 import {unconscious} from "unconscious";
 import {EVENT_BUS, MessageRoles, onConversationLoaded, selectedConversation} from "/src/states.js";
-import {getImmediateMessages, markMessageDirty, updateConversation} from "/src/database.js";
-
+import {updateConversation} from "/src/database.js";
+import {appendText} from "/src/inject-message.js";
 import {customRoleRegHelper} from "./pluginApi.js";
 
 /** @type {AiChat.FunctionTool} */
@@ -15,26 +15,20 @@ const SubmitResponse = {
 	description: 'Put your complete response in "content". No text outside.',
 
 	interactive: true,
-	script(par, response, conv) {
+	script(par, response, conv, toolName, message) {
 		if (response.ran) return "Submitted";
 		response.ran = true;
 
 		if (conv.acf.convert) {
-			const msgs = getImmediateMessages(conv);
-			const last = msgs.at(-1);
-			const tr = last.tool_responses;
-			const idx = tr?.indexOf(response);
+			const calls = message.tool_calls;
+			const idx = calls.findIndex(call => call.result === response);
 			if (idx != null && idx >= 0) {
-				if (tr.length === 1) {
-					delete last.tool_calls;
-					delete last.tool_responses;
-					last.finish_reason = 'stop';
+				if (calls.length === 1) {
+					delete message.tool_calls;
 				} else {
-					last.tool_calls.splice(idx, 1);
-					last.tool_responses.splice(idx, 1);
+					message.tool_calls.splice(idx, 1);
 				}
-				last.content += par.content;
-				markMessageDirty(last);
+				appendText(par.content, message);
 			}
 		}
 	},
@@ -92,13 +86,12 @@ onConversationLoaded((conv, path, messages) => {
 
 MessageRoles[ID] = {
 	async preprocess(self, messages, conv) {
-		const output = [...messages];
-
+		let output;
 		let seq = 1;
 
 		let k = 0;
-		for (let i = 0; i < output.length; i++, k++) {
-			const m = output[i];
+		for (let i = 0; i < messages.length; i++, k++) {
+			const m = messages[i];
 			const content = m.content;
 			if (m.role !== 'assistant' || !content) continue;
 
@@ -111,7 +104,7 @@ MessageRoles[ID] = {
 				continue;
 			}
 
-			output[i] = {
+			(output ??= [...messages])[i] = {
 				...m,
 				content: "",
 				tool_calls: [
@@ -122,17 +115,14 @@ MessageRoles[ID] = {
 						function: {
 							name: name,
 							arguments: JSON.stringify({content})
-						}
+						},
+						result: {success: true, content: `Submitted`}
 					}
-				],
-				tool_responses: [
-					...m.tool_responses ?? [],
-					{success: true, content: `Submitted`}
 				]
 			};
 		}
 
-		return output;
+		return output ?? messages;
 	}
 }
 

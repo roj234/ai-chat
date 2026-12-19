@@ -1,12 +1,13 @@
 // vite.config.js
 import unconscious from 'unconscious/vite';
 import purgecss from '@roj234/ie/plugins/purgecss.js';
-import {purgeIconFont} from "@roj234/ie/plugins/purgeIconFont.js";
+import {purgeIconFont} from "@roj234/ie-plugin-purge-iconfont";
 import {postcssOkLCHFallback} from "@roj234/ie/plugins/postcss-oklch-fallback.js";
 import {postcssInlineLengthVars} from "@roj234/ie/plugins/postcss-inline-length-vars.js";
 import {postcssWoff2Only} from "@roj234/ie/plugins/postcss-woff2-only.js";
 import {sandboxModules} from "./common/build-sandbox-modules.js";
 import {getContentType} from "@roj234/ie/utils/mimeTypes.js";
+import {buildPackages} from "./misc/build-packages.ts";
 
 import packageInfo from "./package.json";
 import serverPackageInfo from './backend/package.json' with {type: 'json'};
@@ -120,18 +121,16 @@ export default defineConfig(async ({mode}) => {
         unconscious({
             exclude: ["vendor/*"]
         }),
+        buildPackages({
+            '@roj234/deltatex': '../@roj234/deltatex',
+            '@roj234/mdstream': '../@roj234/mdstream',
+        }),
         purgecss({
             safelist: [
                 // Explorer.jsx
                 /^ri-folder(?:-open)?-(?:fill|line)$/,
-
-                // katex
-                'katex-sizing',
-                'delimsizing',
-                'mtable',
-                /-arrow-pad$/,
-                /^cd-label-/,
-                /_fallback$/,
+                // pele
+                /^pele\b/,
                 // hljs
                 /^hljs-/,
             ],

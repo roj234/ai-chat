@@ -1,19 +1,21 @@
 import {debugSymbol} from "unconscious";
 import {EditableMessageRoles, MessageRoles,} from "/src/states.js";
 import "./subagent.css";
+import "../agent/RemoteFS_ProcessExit.css";
 import {HighlightBox} from "/src/components/TextDiff.jsx";
-import {prettyTime} from "unconscious/common/Utils.js";
+import {formatDate} from "unconscious/common/Utils.js";
 
 export const AGENT_MESSAGE_ROLE = 'agent-message';
+const statusNames = {done: '完成', error: '失败', reply: '回复', ping: '通知'};
 const MERGER = debugSymbol("SyntheticMessage");
 
 EditableMessageRoles.add(AGENT_MESSAGE_ROLE);
 MessageRoles[AGENT_MESSAGE_ROLE] = {
-	name: "代理消息",
+	name: "智能体消息",
 	role: 'user',
 	combine: true,
 	compose(item, output) {
-		let content = `<agent-message from="${item.from}" type="${item.type}">\n\n${item.content}\n\n</agent-message>`;
+		let content = `<agent-message from="${item.from}" name="${item.name}" type="${item.type}">\n\n${item.content}\n\n</agent-message>`;
 
 		const last = output.at(-1);
 		if (last[MERGER]) last.content += content;
@@ -40,22 +42,13 @@ MessageRoles[AGENT_MESSAGE_ROLE] = {
 				let pos = item.content.indexOf('\n');
 				if (pos < 0) pos = item.content.length;
 
-				return <details className="process-exit-card">
-					<summary className="-header">
-						<div className="-left">
-							<span className="-pid">#{item.from}</span>
-							<span className="ellipsis">{item.content.slice(0, Math.min(pos, 120))}</span>
+				return <details className="pe-card">
+					<summary className="-header -h">
+						<div className="-l ellipsis">
+							智能体 <span className="text">#{item.from}</span> <span style={"color:var(--" + (item.type === 'done' ? "ok" : item.type === 'error' ? 'error' : 'text') + ")"}>({statusNames[item.type]})</span>: {item.content.slice(0, Math.min(pos, 120))}
 						</div>
-						<div className="-right">
-							<span className="-elapsed"><i className="ri-time-line"/>{prettyTime(item.time)}</span>
-							<span className={"-code "+(item.type === 'error' ? "error" : item.type === 'done' ? "ok" : "")}>{item.type}</span>
-							<svg className="-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-								 stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-								<polyline points="6 9 12 15 18 9"></polyline>
-							</svg>
-						</div>
+						<div className="-r">{formatDate('H:i', item.time)}</div>
 					</summary>
-
 					<div className="-body">
 						<HighlightBox filename=".md" code={item.content}/>
 					</div>

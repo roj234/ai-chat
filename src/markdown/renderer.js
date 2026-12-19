@@ -1,13 +1,14 @@
-import * as fastmd from '@roj234/mdstream';
-import {VOID_TAGS} from '@roj234/mdstream';
+import * as T from '@roj234/mdstream';
 
 import {SafeImage} from "../components/SafeImage.jsx";
 import {highlight} from "./highlight.js";
 import {EVENT_BUS} from "../states.js";
 import {betterObject} from "@roj234/shared/objects";
-import {HTMLTagKinds} from "./markdown.js";
+import {HTMLTagWhitelist, mdParserDefaults} from "./markdown.js";
 import {createMatcher} from "@roj234/shared/strings";
 import {parseJson5} from "@roj234/stream-json";
+import {showToast} from "../components/Layer.js";
+import {prettyError} from "../utils/utils.js";
 
 const customCodeRenderer = Object.create(null);
 const customElementRenderer = Object.create(null);
@@ -21,12 +22,19 @@ export const registerCodeBlockRenderer = (type, htmlGenerator) => customCodeRend
  *
  * @param {string} type
  * @param {function(): HTMLElement} htmlGenerator
- * @param {boolean} [voidTag]
+ * @param {boolean | {block?: boolean, void?: boolean, rawText?: boolean, noParagraph?: boolean}} [options]
  */
-export const registerElementRenderer = (type, htmlGenerator, voidTag) => {
+export const registerElementRenderer = (type, htmlGenerator, options = {}) => {
 	customElementRenderer[type] = htmlGenerator;
-	if (voidTag) VOID_TAGS.add(type);
-	HTMLTagKinds['basic'].push(type);
+	if (typeof options === 'boolean') options = {void: options};
+	if (options.rawText) mdParserDefaults.rawText.add(type);
+	else {
+		if (options.void) mdParserDefaults.voidTags.add(type);
+		if (options.noParagraph) mdParserDefaults.noParagraphTags.add(type);
+		if (options.noParagraph || options.block) mdParserDefaults.blockTags.add(type);
+	}
+
+	HTMLTagWhitelist.push(type);
 }
 
 const OBJ = Object.create(null);
@@ -56,30 +64,80 @@ const isSafeHref = (value, img) => {
 	return false;
 };
 
-const styleHost = document.implementation.createHTMLDocument('').createElement('div');
-const BAD_CSS_VALUE = /url\s*\(|image-set\s*\(|src\s*\(|@import/i;
+const styleSanitizer = document.implementation.createHTMLDocument('').createElement('div').style;
+const BAD_CSS_VALUE = /url\s*\(|image-set\s*\(|src\s*\(/i;
 
 const sanitizeStyle = cssText => {
-	const style = styleHost.style;
-	style.cssText = cssText;
+	styleSanitizer.cssText = cssText;
 
-	for (let i = style.length - 1; i >= 0; i--) {
-		const prop = style[i];
-		const val = style.getPropertyValue(prop);
+	for (let i = styleSanitizer.length - 1; i >= 0; i--) {
+		const prop = styleSanitizer[i];
+		const val = styleSanitizer.getPropertyValue(prop);
 
 		if (
 			prop.startsWith('--') ||
 			BAD_CSS_VALUE.test(val) ||
 			(prop === 'position' && /^fixed$/i.test(val.trim()))
 		) {
-			style.removeProperty(prop);
+			styleSanitizer.removeProperty(prop);
 		}
 	}
 
-	const clean = style.cssText;
-	style.cssText = '';
-	return clean;
+	return styleSanitizer.cssText;
 };
+
+const E = tag => document.createElement(tag);
+
+export function parsePreMeta(value) {
+	let meta;
+	let language = value;
+	let idx = value.indexOf(' ');
+	if (idx > 0) {
+		meta = Object.create(betterObject);
+		language = value.slice(0, idx);
+
+		let tmp;
+		let prevI = idx + 1;
+		let quote = 0;
+		for (let i = prevI; i <= value.length; i++) {
+			const ch = value.charCodeAt(i);
+			if (quote) {
+				if (ch === quote) {
+					quote = 0;
+				} else {
+					if (ch === ESCAPE) i++;
+				}
+				continue;
+			}
+			if (ch === SPACE || isNaN(ch)) {
+				let segment = value.slice(prevI, i);
+				if (null == tmp) {
+					if (segment) meta[segment] = true;
+				} else {
+					try {
+						const ch = segment.charCodeAt(0);
+						if (ch === QUOTE1 || ch === QUOTE2) {
+							segment = parseJson5(segment);
+						}
+					} catch {
+					}
+					meta[tmp] = segment;
+				}
+				prevI = i + 1;
+				tmp = null;
+			}
+			if (ch === EQ && tmp == null) {
+				tmp = value.slice(prevI, i);
+				prevI = i + 1;
+			}
+			if (ch === QUOTE1 || ch === QUOTE2) {
+				quote = ch;
+			}
+		}
+	}
+
+	return {meta, language};
+}
 
 /**
  * @param {HTMLElement} root
@@ -93,6 +151,7 @@ export function createMarkdownRenderer(root, options = {}) {
 	const nodes = [root];
 	let alt;
 	return {
+		get currentNode() { return nodes.at(-1); },
 		beginToken(type, marker) {
 			// The image label is plain text. Give each nested candidate its own
 			// buffer so an undo never creates or loads a detached DOM subtree.
@@ -103,38 +162,36 @@ export function createMarkdownRenderer(root, options = {}) {
 			let slot;
 
 			switch (type) {
-				case fastmd.DOCUMENT: return;
-				case fastmd.BLOCKQUOTE:    slot = <blockquote />;break
-				case fastmd.PARAGRAPH:     slot = <p />         ;break
-				case fastmd.LINE_BREAK:    slot = <br />        ;break
-				case fastmd.RULE:          slot = <hr />        ;break
-				case fastmd.HEADING_1:     slot = <h1 />        ;break
-				case fastmd.HEADING_2:     slot = <h2 />        ;break
-				case fastmd.HEADING_3:     slot = <h3 />        ;break
-				case fastmd.HEADING_4:     slot = <h4 />        ;break
-				case fastmd.HEADING_5:     slot = <h5 />        ;break
-				case fastmd.HEADING_6:     slot = <h6 />        ;break
-				case fastmd.ITALIC_AST:    slot = <em />        ;break
-				case fastmd.STRONG_AST:    slot = <strong />    ;break
-				case fastmd.STRIKE:        slot = <s />         ;break
-				case fastmd.CODE_INLINE:   slot = <kbd />      ;break
-				case fastmd.RAW_URL:
-				case fastmd.LINK:          slot = <a target="_blank" rel="noopener noreferrer" />;break
-				case fastmd.IMAGE:
+				case T.DOCUMENT: return;
+				case T.BLOCKQUOTE:  slot = <blockquote />;break
+				case T.PARAGRAPH:   slot = <p />         ;break
+				case T.LINE_BREAK:  slot = <br />        ;break
+				case T.RULE:        slot = <hr />        ;break
+				case T.HEADING_1:   slot = <h1 />        ;break
+				case T.HEADING_2:   slot = <h2 />        ;break
+				case T.HEADING_3:   slot = <h3 />        ;break
+				case T.HEADING_4:   slot = <h4 />        ;break
+				case T.HEADING_5:   slot = <h5 />        ;break
+				case T.HEADING_6:   slot = <h6 />        ;break
+				case T.EMPHASIS:    slot = <em />        ;break
+				case T.STRONG:      slot = <strong />    ;break
+				case T.STRIKE:      slot = <s />         ;break
+				case T.CODE_INLINE: slot = <kbd />       ;break
+				case T.RAW_URL:
+				case T.LINK:        slot = <a target="_blank" rel="noopener noreferrer" />;break
+				case T.IMAGE:
 					alt = [''];
 					// 并没有写错，因为 noImage 下我不会设置 src 属性
 					slot = options.noImage || options.trusted ? <img referrerPolicy="no-referrer" /> : <div className="safe-image loading">
 						<div className="spinner"></div>
 					</div>;
 					break
-				case fastmd.LIST_UNORDERED:
-					slot = <ul/>;
-					break
-				case fastmd.LIST_ORDERED:  slot = <ol />        ;break
-				case fastmd.LIST_ITEM:     slot = <li />        ;break
-				case fastmd.CHECKBOX:      slot = <input type="checkbox" className={"checkbox"} />; break
-				case fastmd.CODE_BLOCK: // \s{4}text
-				case fastmd.CODE_FENCE: // ```type\n...\n```
+				case T.LIST_UNORDERED: slot = <ul/> ;break
+				case T.LIST_ORDERED:   slot = <ol />;break
+				case T.LIST_ITEM:      slot = <li />;break
+				case T.CHECKBOX:       slot = <input type="checkbox" className={"checkbox"} />; break
+				case T.CODE_BLOCK: // \s{4}text
+				case T.CODE_FENCE: // ```type\n...\n```
 					slot = <code />;
 					parent = parent.appendChild(
 						options.noHighlight ? <pre /> :
@@ -142,51 +199,58 @@ export function createMarkdownRenderer(root, options = {}) {
 							<div className={"sticky"} style={"top:var(--bar-height)"}>
 								<div className="code-header">
 									<span className="buttons">
-										<button className="ri-file-copy-line ghost" data-action="copy" title="复制代码"></button>
+										<button className="ri-file-copy-line ghost" data-action="copy" title="复制代码" />
 									</span>
 								</div>
 							</div>
 						</pre>)
 					);
 					break
-				case fastmd.TABLE: slot = <table/>; break;
-				case fastmd.TABLE_ROW:
+				case T.TABLE:slot = <table />;break;
+				case T.TABLE_ROW:
 					switch (parent.children.length) {
 						case 0: parent = parent.appendChild(<thead/>); break;
 						case 1: parent = parent.appendChild(<tbody/>); break;
 						default: parent = parent.children[1];
 					}
 					slot = <tr />
-					break
-				case fastmd.TABLE_CELL:
-					slot = document.createElement(parent.parentElement?.tagName === "THEAD" ? "th" : "td")
-					break;
+				break
+				case T.TABLE_CELL:slot = E(parent.parentElement?.tagName === "THEAD" ? "th" : "td");break;
 
-				case fastmd.EQUATION_BLOCK:
-				case fastmd.EQUATION_INLINE:
-					slot = <math />;
+				case T.EQUATION_BLOCK:
+				case T.EQUATION_INLINE:
+					slot = <math display={type === T.EQUATION_BLOCK ? 'block' : null} />;
 					slot._marker = marker;
 				break;
-				case fastmd.HTML_ELEMENT:
-					slot = customElementRenderer[marker]?.() ?? document.createElement(marker);
-				break;
-				case fastmd.QUOTE: slot = <q />;
+				case T.HTML_ELEMENT:slot = customElementRenderer[marker]?.() ?? E(marker);break;
+				case T.QUOTE: slot = <q />; break;
+			}
+
+			if (slot.tagName === 'TABLE') {
+				parent = parent.appendChild(<div className="table-scroll" />);
 			}
 
 			nodes.push(parent.appendChild(slot));
 		},
-		discardToken(type) {
+		discardToken(type, distance) {
 			if (alt) {
 				if (alt.length > 1) { alt.pop(); return; }
 				alt = undefined;
+			}
+			if (distance !== undefined) {
+				// Unwrap the paragraph without dropping its open HTML descendants.
+				const [wrapper] = nodes.splice(-1 - distance, 1);
+				while (wrapper.firstChild) wrapper.before(wrapper.firstChild);
+				wrapper.remove();
+				return;
 			}
 			const node = nodes.pop();
 			const parent = node.parentElement;
 			node.remove();
 			// The section wrapper is created by this renderer, not the parser.
-			if (type === fastmd.TABLE_ROW && !parent.childElementCount) parent.remove();
+			if (type === T.TABLE_ROW && !parent.childElementCount) parent.remove();
 		},
-		commitToken(token_id) {
+		commitToken(type) {
 			if (alt) {
 				if (alt.length > 1) {
 					const text = alt.pop();
@@ -197,12 +261,18 @@ export function createMarkdownRenderer(root, options = {}) {
 			}
 			const node = nodes.pop();
 
-			if (token_id === fastmd.CODE_FENCE && !options.noHighlight) {
+			if (type === T.CODE_FENCE && !options.noHighlight) {
 				const language = node.lang;
 				const code = node._value ?? '';
 				delete node._value;
 				const render = customCodeRenderer[language] || highlight;
 				render(code, language, node, true, options);
+			}
+
+			if (type === T.EQUATION_BLOCK || type === T.EQUATION_INLINE) {
+				node.dataset.finished = 1;
+				node._parser?.end();
+				delete node._parser;
 			}
 
 			node.onClose?.(options);
@@ -211,37 +281,33 @@ export function createMarkdownRenderer(root, options = {}) {
 			if (alt) { alt[alt.length - 1] += text; return; }
 			const node = nodes.at(-1);
 			switch (token) {
-				case fastmd.EQUATION_BLOCK:
-				case fastmd.EQUATION_INLINE: {
-					node._value = (node._value || "") + text;
+				case T.EQUATION_BLOCK:
+				case T.EQUATION_INLINE: {
+					const currentValue = node._value = (node._value || "") + text;
 
 					const marker = node._marker;
-					const displayMode = token === fastmd.EQUATION_BLOCK;
 					const closing = marker === '\\(' ? '\\)' : marker === '\\[' ? '\\]' : marker;
-					const text_ = node.textContent = marker + node._value + closing;
+					node.dataset.latex = marker + currentValue + closing;
 
 					if (!node.dataset.processed) {
 						node.dataset.processed = 1;
-						node.dataset.katex = 1;
 
-						import('./katex.js').then((katex) => {
-							const cleanFormula = node._value.replace(
-								/\\(?:text|textbf|textit|textrm|textsf|texttt|mathrm|operatorname|hbox)\s*\{[^}]*\}|(\p{Script=Han}+)/gu,
-								(m, han) => (han ? `\\text{${han}}` : m)
-							);
-							node.innerHTML = katex.renderToString(cleanFormula, {throwOnError: false, displayMode});
-						}).catch(e => {
-							const errorNode = <span className="katex-error" title={"公式渲染失败:\n"+e.message.slice(19)}>{text_}</span>;
-							if (displayMode) node.replaceChildren(<br/>, errorNode);
-							else node.replaceChildren(errorNode);
-						}).finally(() => {
-							delete node.dataset.processed;
-						});
+						import('./latex.js').then((latex) => {
+							node.replaceChildren();
+							const parser = latex.createDOMParser(node, { display: token === T.EQUATION_BLOCK });
+							const finished = node.dataset.finished;
+							parser[finished ? 'end' : 'write'](node._value);
+							if (!finished) node._parser = parser;
+						}, err => showToast("公式渲染器加载失败\n"+prettyError(err), 'error'));
 					}
+
+					const parser = node._parser;
+					if (parser) parser.write(text);
+					else node.textContent = currentValue;
 
 					return;
 				}
-				case fastmd.CODE_FENCE: {
+				case T.CODE_FENCE: {
 					if (options.noHighlight) break;
 					const code = node._value = (node._value || "") + text;
 					if (!options.stream) return;
@@ -267,69 +333,30 @@ export function createMarkdownRenderer(root, options = {}) {
 		},
 		attr(name, value) {
 			if (/^on|empty-line/i.test(name) || alt?.length > 1) return;
-			if (alt && name === fastmd.SRC) {
+			if (alt && name === T.SRC) {
 				this.attr('alt', alt[0]);
 				if (!nodes.at(-1).hasAttribute('title')) this.attr('title', alt[0]);
 			}
 
 			const node = nodes.at(-1);
 
-			if (name === fastmd.LANG && !options.noHighlight) {
+			if (name === T.LANG && !options.noHighlight) {
 				const pre = node.closest("pre.code-block");
 				if (!pre) return;
 
-				let language = value;
-				let meta = OBJ;
-				let idx = value.indexOf(' ');
-				if (idx > 0) {
-					meta = Object.create(betterObject);
-					language = value.slice(0, idx);
-
-					let tmp;
-					let prevI = idx+1;
-					let quote = 0;
-					for (let i = prevI; i <= value.length; i++) {
-						const ch = value.charCodeAt(i);
-						if (quote) {
-							if (ch === quote) {
-								quote = 0;
-							} else {
-								if (ch === ESCAPE) i++;
-							}
-							continue;
-						}
-						if (ch === SPACE || isNaN(ch)) {
-							let segment = value.slice(prevI, i);
-							if (null == tmp) {
-								if (segment) meta[segment] = true;
-							} else {
-								try {
-									const ch = segment.charCodeAt(0);
-									if (ch === QUOTE1 || ch === QUOTE2) {
-										segment = parseJson5(segment);
-									}
-								} catch {}
-								meta[tmp] = segment;
-							}
-							prevI = i+1;
-							tmp = null;
-						}
-						if (ch === EQ && tmp == null) {
-							tmp = value.slice(prevI, i);
-							prevI = i+1;
-						}
-						if (ch === QUOTE1 || ch === QUOTE2) {
-							quote = ch;
-						}
-					}
-
+				let {meta, language} = parsePreMeta(value);
+				if (meta) {
 					pre._meta = meta;
 					try {
 						Object.assign(pre.dataset, meta);
 					} catch {
 						// 不做错误处理了
 					}
+				} else {
+					meta = OBJ;
 				}
+
+				if (/^te?xt$/i.test(language)) language = '';
 
 				const owner = pre.children[0].children[0];
 				let span = owner.firstElementChild;
@@ -337,13 +364,17 @@ export function createMarkdownRenderer(root, options = {}) {
 
 				const filename = meta.name;
 				if (filename) owner.lastElementChild.prepend(<button className="ri-download-2-line ghost" data-action="save" title="下载代码"></button>);
-				span.innerText = filename || language;
+
+				if (!(span.innerText = filename || language)) {
+					span.remove();
+					return;
+				}
 
 				value = language;
 				pre.setAttribute(name, value);
 			}
 
-			if (name === fastmd.HREF) {
+			if (name === T.HREF) {
 				const safeHref = isSafeHref(value);
 				if (!safeHref) return;
 
@@ -363,7 +394,7 @@ export function createMarkdownRenderer(root, options = {}) {
 					}
 				}
 			} else if (!options.trusted) {
-				if (name === fastmd.SRC) {
+				if (name === T.SRC) {
 					const safeHref = isSafeHref(value, true);
 					if (!safeHref || options.noImage) return;
 

@@ -29,7 +29,6 @@ import {
 	resetConversation,
 	runningConversations,
 	selectedConversation,
-	state,
 	updateConversationListUI,
 	updateConversationUI
 } from "./states.js";
@@ -42,7 +41,6 @@ import {createUserInputComposer} from "./components/UserInputComposer.jsx";
 import {onPluginLoaded} from "/plugins/PluginRegistry.js";
 import {DI, DID_TITLE_POSITION, injectCommonDI} from "./hooks.js";
 import {checkUpdate} from "/common/updater.js";
-import {setAllowHTMLTags} from "./markdown/markdown.js";
 import {sseFetch} from "/common/fetch-utils.js";
 import {sleep} from "/common/pure-utils.js";
 import {setBackHandler} from "../vendor/jsBridge.js";
@@ -82,7 +80,7 @@ const createApp = () => {
 
 	let touchStartY = 0;
 	const markdownTableScrollHandler = (event) => {
-		const target = event.target.closest("table");
+		const target = event.target.closest(".table-scroll");
 		if (!target) return;
 
 		const scrollLeft = target.scrollLeft;
@@ -143,7 +141,7 @@ const createApp = () => {
 				 scrollActionHandler(touchY > touchStartY)
 			 }}
 		>
-			<div ref={messagesPanel} className="panel no-messages">
+			<div ref={messagesPanel} className="panel no-messages messageList">
 				<MessageList messages={messages} navBar={true} />
 			</div>
 		</div>
@@ -163,7 +161,7 @@ const createApp = () => {
 				sidebar.classList.remove("moving");
 				config.sidebarWidth = sidebar.offsetWidth;
 				settings.sync(false, true);
-				virtualConversationList.vl.attach(virtualConversationList, true);
+				virtualConversationList.vl.attach(import.meta.env.DEV ? unconscious(virtualConversationList) : virtualConversationList, true);
 			}, ONCE_EVENT);
 		});
 	}
@@ -174,7 +172,7 @@ const createApp = () => {
 	appendChild(messagesPanel, userInputComposer);
 
 	$watch(messages, () => {
-		messagesPanel.classList.toggle("no-messages", !messages.length);
+		messagesPanel.classList.toggle("no-messages", !messages.length && !unconscious(messages).childrenOf?.().length);
 	});
 
 	return [
@@ -339,10 +337,6 @@ const createApp = () => {
 					});
 				}
 			}, false);
-
-			$watch($derived(config.allowHTMLTags), () => {
-				setAllowHTMLTags(config.allowHTMLTags);
-			})
 		}
 	];
 };
@@ -505,29 +499,12 @@ addEventListener("load", () => {
 
 			EVENT_BUS.post(['settings', id], newValue, toggleSettingUI, oldValues);
 
-			if (id === 'template') {
-				try {
-					const fn = Function("messages", "return " + (newValue || "messages.map(m => `${m.role}: ${m.content}`).join(\'\\n\\n\')"));
-					fn([{role: "user",content:"a"}]).charAt(0);
-					state.completionTemplate = fn;
-				} catch (e) {
-					if (oldValues) return e;
-					showToast("无法实例化提示词模板: " + prettyError(e));
-				}
-			}
 			if (id === 'width') rootStyle.setProperty("--panel-width", newValue + "px");
 			if (id === 'modalities') toggleSettingUI('image', newValue.includes("image"));
 
 			if (id === 'mode') {
-				const isTextCompletion = newValue === 'completions';
-				$("app").classList.toggle('tc', isTextCompletion);
-				toggleSettingUI('template', isTextCompletion);
-				toggleSettingUI('reasoning', !isTextCompletion);
-				toggleSettingUI('canPrefill', !isTextCompletion);
-				toggleSettingUI('forceThink', !isTextCompletion);
-				toggleSettingUI('modalities', !isTextCompletion);
-				toggleSettingUI('jsonSupport', !isTextCompletion);
-				toggleSettingUI('prefillPath', !isTextCompletion && config.canPrefill);
+				$("app").classList.toggle('tc', false);
+				toggleSettingUI('prefillPath', config.canPrefill);
 				toggleSettingUI('reasoningEffort', false, true);
 				toggleSettingUI('reasoningBudget', false, true);
 			}

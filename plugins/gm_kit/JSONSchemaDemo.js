@@ -26,7 +26,7 @@ export const runSchemaRole = async (role, schema, messages, overrides) => {
 		}
 	}
 
-	conv.roleId = role;
+	conv.callback = role;
 
 	return agentLoop(conv, msgs, {
 		// 禁止调用工具

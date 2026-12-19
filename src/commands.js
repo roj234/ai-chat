@@ -1,8 +1,9 @@
 import {showToast} from "./components/Layer.js";
-import {config, EVENT_BUS, messages} from "./states.js";
+import {EVENT_BUS, messages} from "./states.js";
 import {$state, unconscious} from "unconscious";
 import {tokenize} from "@roj234/shared/strings";
 import {submitUserChatMessage} from "./api-request.js";
+import {currentCombinedConfig} from "./presets.js";
 
 /**
  * 指令处理器定义
@@ -30,11 +31,11 @@ export const COMMAND_REGISTRY = {
 				showToast("最后一条消息角色不是助手", "error");
 				return;
 			}
-			if (!config.canPrefill) {
+			if (!currentCombinedConfig.canPrefill) {
 				showToast("未在设置中启用Prefill", "error");
 				return;
 			}
-			msg.finish_reason = 'interrupt';
+			msg.partial = 'interrupt';
 			submitUserChatMessage();
 		},
 		"继续上一条助手消息"

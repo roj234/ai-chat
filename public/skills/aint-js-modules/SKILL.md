@@ -1,6 +1,6 @@
 ---
 name: 'js-sandbox-modules'
-description: 'Available npm packages and modules in RunJS sandbox'
+description: 'Available npm packages and modules in RunJS sandbox. Including office document, archive, image, audio, XML and SVG chart'
 ---
 
 ## Authored
@@ -22,7 +22,7 @@ description: 'Available npm packages and modules in RunJS sandbox'
   - export default OfflineAudioContext;
 
 ## Builtins
-- OffscreenCanvas
+- OffscreenCanvas / WebGL
 - crypto.subtle
 - CompressionStream
 

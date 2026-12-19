@@ -760,7 +760,7 @@ const maybeFolderTools = new Set(["delete", "mkdir", "copy"]);
 /**
  * AI工具包装器
  * @param {string} func
- * @return {function(Record<string, any>, AiChat.ToolResponse, AiChat.Conversation): Promise<string | Blob | Object>}
+ * @return {function(Record<string, any>, AiChat.ToolResult, AiChat.Conversation): Promise<string | Blob | Object>}
  */
 export const fileAccess = (func) => async (parameters, _, conv) => {
 	// 不用担心，模型的工具调用都有schema校验，它根本没法写出这个参数

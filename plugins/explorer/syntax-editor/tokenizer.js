@@ -3,8 +3,9 @@
  * - 依赖修改的vendored的HLJS Core注入的特殊配置项
  */
 
-import hljs from "/vendor/hljs/core.js";
+import {hl_getLanguage, hl_stream} from "/src/markdown/hl-backend-hljs.js";
 import {queueMacrotask} from "unconscious/common/queueMacrotask.js";
+import {isJsonLanguage, json5Rows} from "/src/markdown/hl-backend-json5.js";
 
 const MAX_RENDER_CHARS = 8000;
 const MAX_HIGHLIGHT_CHARS = 256000;
@@ -47,7 +48,7 @@ export const lineDOM = (node, text, tokens) => {
 /** 每个宏任务里最多连续跑多少毫秒。 */
 const SLICE_MS = 5;
 
-export const isSameLanguage = (la, lb) => hljs.getLanguage(la) === hljs.getLanguage(lb);
+export const isSameLanguage = (la, lb) => hl_getLanguage(la) === hl_getLanguage(lb);
 
 /**
  * 异步高亮 [from, to) 这段行。
@@ -60,7 +61,7 @@ export const isSameLanguage = (la, lb) => hljs.getLanguage(la) === hljs.getLangu
  * @return {void | (() => void)} 取消函数
  */
 export const highlightWindow = (lines, from, to, onDone, language) => {
-	if (!hljs.getLanguage(language)) return onDone(null);
+	if (!hl_getLanguage(language)) return onDone(null);
 
 	// 拼窗口文本；顺便统计长度，太长就放弃高亮
 	const count = Math.min(to, lines.length) - from;
@@ -76,7 +77,7 @@ export const highlightWindow = (lines, from, to, onDone, language) => {
 	if (chars > MAX_HIGHLIGHT_CHARS) return onDone(null);
 
 	let cancelled = false;
-	const gen = hljs.highlight(parts.join("\n"), {language, ignoreIllegals: true, _returnTokens: true});
+	const gen = isJsonLanguage(language) ? json5Rows(parts.join("\n")) : hl_stream(parts.join("\n"), language);
 
 	const step = () => {
 		if (cancelled) return;

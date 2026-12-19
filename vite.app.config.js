@@ -2,7 +2,7 @@
 
 import unconscious from 'unconscious/vite';
 import purgecss from '@roj234/ie/plugins/purgecss.js';
-import {purgeIconFont} from "@roj234/ie/plugins/purgeIconFont.js";
+import {purgeIconFont} from "@roj234/ie-plugin-purge-iconfont";
 import {postcssOkLCHFallback} from "@roj234/ie/plugins/postcss-oklch-fallback.js";
 import {postcssInlineLengthVars} from "@roj234/ie/plugins/postcss-inline-length-vars.js";
 import {postcssWoff2Only} from "@roj234/ie/plugins/postcss-woff2-only.js";
@@ -12,6 +12,7 @@ import packageInfo from "./package.json";
 
 import {globMacroPlugin} from "./common/fs-glob.js";
 import {HLJS_LANGUAGE_FAMILIES, HLJS_LANGUAGE_RE} from "./misc/hljs-language-families.js";
+import {buildPackages} from "./misc/build-packages.js";
 
 const cleanHtml = s => s
     .replaceAll(/[\r\n]|^[ \t]+|<!--.+?-->|\/\*.+?\*\//gm, '')
@@ -32,18 +33,16 @@ export default {
         unconscious({
             exclude: ["vendor/*"]
         }),
+        buildPackages({
+            '@roj234/deltatex': '../@roj234/deltatex',
+            '@roj234/mdstream': '../@roj234/mdstream',
+        }),
         purgecss({
             safelist: [
                 // Explorer.jsx
                 /^ri-folder(?:-open)?-(?:fill|line)$/,
-
-                // katex
-                'katex-sizing',
-                'delimsizing',
-                'mtable',
-                /-arrow-pad$/,
-                /^cd-label-/,
-                /_fallback$/,
+                // pele
+                /^pele\b/,
                 // hljs
                 /^hljs-/,
             ]

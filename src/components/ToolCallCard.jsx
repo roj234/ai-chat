@@ -1,6 +1,7 @@
+import './ExecutionRow.css';
 import './ToolCallCard.css';
 import {getToolInteractiveLevel, getToolName, runTools, TOOL_IS_RUNNING, toolScriptRegistry} from "../toolset.js";
-import {LOCKED, messages, selectedConversation} from "../states.js";
+import {finishReasonOf, isAssistantMessage, LOCKED, messages, selectedConversation} from "../states.js";
 import {$state, $update, $watch, appendChildren, debugSymbol, isReactive, ref, unconscious} from "unconscious";
 import {BlobImage, onReuse_Callback} from "../utils/utils.js";
 import {highlight, highlightJsonLike} from "../markdown/highlight.js";
@@ -16,9 +17,8 @@ const AUTO_EXPAND = debugSymbol("AutoExpandForApproval");
 const OPENED = debugSymbol("OpenedDuringGeneration");
 
 const formatDuration = ms => {
-    if (!ms) return '';
-    if (ms >= 1000) return `(${(ms / 1000).toFixed(2)}s)`;
-    return `(${ms}ms)`;
+    if (ms == null) return '';
+    return ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${ms}ms`;
 }
 
 /**
@@ -27,9 +27,9 @@ const formatDuration = ms => {
  * @return {JSX.Element}
  */
 export function ToolCallCard(props) {
-    const { tool, message, idx, delegated } = props;
-
-    let toolResponse = message.tool_responses[idx];
+    const { tools, idx, delegated, message } = props;
+    const tool = tools[idx];
+    let toolResponse = tool.result;
     const name = getToolName(toolResponse, tool);
     const reactiveResponse = $state();
 
@@ -37,7 +37,6 @@ export function ToolCallCard(props) {
         base[RESP_SYMBOL] = reactiveResponse;
 
         const input = <pre className="args" />, output = <pre className="args" />;
-        const duration = $state();
 
         let _response = ref();
         appendChildren(base, <>
@@ -46,11 +45,11 @@ export function ToolCallCard(props) {
                 {input}
             </div>
             <div className="tool-body o" ref={_response}>
-                <div className="args-title">结果 {duration}
+                <div className="args-title">结果
                     {isReactive(tool) ? null : <button className={"rerun-btn"} onClick={({target}) => {
                         const runOperation = () => {
                             target.disabled = true;
-                            runTools(message, unconscious(selectedConversation), idx, true).then(() => {
+                            runTools(message, unconscious(selectedConversation), idx, true, undefined, tools).then(() => {
                                 $update(messages);
                             }).finally(() => {
                                 target.disabled = false;
@@ -91,23 +90,26 @@ export function ToolCallCard(props) {
             }
             tool[OPENED] = true;
         } else {
-            const renderInput =  toolScriptRegistry[name]?.renderInput;
-            const renderOutput =  toolScriptRegistry[name]?.renderOutput;
+            const renderInput = toolScriptRegistry[name]?.renderInput;
+            const renderOutput = toolScriptRegistry[name]?.renderOutput;
+
+            let inputRendered = false;
 
             $watch(reactiveResponse, () => {
                 // 处理工具把自己给删了的情况
-                if (message.tool_calls?.[idx] !== tool) return;
+                if (tools[idx] !== tool) return;
 
-                toolResponse = message.tool_responses[idx];
-                duration.value = toolResponse && formatDuration(toolResponse.duration);
+                toolResponse = tool.result;
                 const isRunning = !!toolResponse?.[TOOL_IS_RUNNING];
 
-                if (renderInput && input.parentElement) {
+                if (renderInput && !inputRendered) {
                     try {
                         const result = renderInput(toolResponse || {}, input, tool, message);
+                        // Diff 等渲染器会返回 false，等工具执行完成后再试。
                         if (result !== false) {
-                            if (result != null)
+                            if (result != null && result !== input)
                                 input.replaceWith(result);
+                            inputRendered = true;
                         }
                     } catch (e) {
                         console.error("工具内容渲染失败", e);
@@ -148,7 +150,7 @@ export function ToolCallCard(props) {
             });
 
             // 这个函数自带JSON格式化，但是不应该在流式响应的时候使用它
-            if (input.parentElement)
+            if (!inputRendered)
                 input.innerHTML = highlightJsonLike(tool.function.arguments);
         }
     };
@@ -157,12 +159,24 @@ export function ToolCallCard(props) {
 
     let title;
     try {
-        title = !generating && toolScriptRegistry[name]?.title?.(tool, message.tool_responses[idx] || {});
+        title = !generating && toolScriptRegistry[name]?.title?.(tool, tool.result || {});
     } catch (e) {
         console.error("工具标题渲染失败", e);
     }
-    const base = <details className={"tool-call"+(delegated?" delegated":"")} onToggle.once={initializeHtml}>
-        <summary className="tool-header" title={"展开调用详情\n" + name}>{delegated && <Icon_PTC/>}<div className="-title">{title || name}</div></summary>
+
+    let titleElement = <div className="-title">{title || name}</div>;
+    const isString = typeof title === 'string';
+    if (isString) {
+        titleElement.classList.add("ellipsis");
+        titleElement.title = title;
+    }
+
+    const base = <details className={"tool-call" + (delegated ? " delegated" : "")} onToggle.once={initializeHtml}>
+        <summary className="tool-header">
+            {delegated && <Icon_PTC/>}
+            {titleElement}
+            <span className="-time"/>
+        </summary>
     </details>;
 
     updateCard(base, props);
@@ -182,14 +196,15 @@ export function ToolCallCard(props) {
 /**
  *
  * @param {HTMLDetailsElement} element
- * @param {OpenAI.ToolCall} tool
+ * @param {AiChat.ToolCall[]} tools
  * @param {AiChat.AssistantMessage} message
  * @param {number} idx
  */
-const updateCard = (element, {tool, message, idx}) => {
+const updateCard = (element, {tools, message, idx}) => {
     const conv = unconscious(selectedConversation);
-    const isFinished = message.tool_responses.length;
-    const resp = message.tool_responses[idx] || {};
+    const tool = tools[idx];
+    const isFinished = !isAssistantMessage(message) || finishReasonOf(message);
+    const resp = tool.result || {};
     const {success, content} = resp;
 
     const tool_name = getToolName(resp, tool);
@@ -208,9 +223,21 @@ const updateCard = (element, {tool, message, idx}) => {
     classList.toggle("running", is_running);
     classList.toggle("t-error", is_errored);
     classList.toggle("secure", is_secure_pending);
-    classList.toggle("pending", pending || (!isFinished && idx === message.tool_calls.length-1));
+    classList.toggle("pending", pending || (!isFinished && idx === tools.length-1));
     classList.toggle("generating", !isFinished);
     classList.toggle("t-success", is_success);
+
+    const title = element.firstElementChild;
+    const elapsed = title.lastElementChild;
+    const duration = formatDuration(resp.duration);
+    if (elapsed.textContent !== duration) elapsed.textContent = duration;
+
+    const spinner = title.querySelector(".border-spinner");
+    if (is_running) {
+        if (!spinner) title.prepend(<BorderSpinner color={"#818cf8"} borderRadius={"4px"} />);
+    } else {
+        spinner?.remove();
+    }
 
     const needApproval = "need-approval";
     if (pending && !classList.contains(needApproval)) {
@@ -219,7 +246,7 @@ const updateCard = (element, {tool, message, idx}) => {
         let rejectReasonText;
         const setAuditState = (target, allowUnsafe) => {
             delete element[AUTO_EXPAND];
-            return runTools(message, conv, idx, allowUnsafe, rejectReasonText).then(() => $update(messages));
+            return runTools(message, conv, idx, allowUnsafe, rejectReasonText, tools).then(() => $update(messages));
         };
         const granted = conv.grantedTools?.has(tool_name);
 
@@ -267,14 +294,6 @@ const updateCard = (element, {tool, message, idx}) => {
             delete element[AUTO_EXPAND];
             element.open = false;
         }
-    }
-
-    const title = element.firstElementChild;
-    const spinner = title.querySelector(".border-spinner");
-    if (is_running) {
-        if (!spinner) title.prepend(<BorderSpinner color={"#818cf8"} borderRadius={"4px"} />);
-    } else {
-        spinner?.remove();
     }
 
     const updateResponse = element[RESP_SYMBOL];

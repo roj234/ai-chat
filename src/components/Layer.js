@@ -53,7 +53,7 @@ export const openModal = ({
 			const toasts = toastStacks.pop();
 			const prevToasts = toastStacks.at(-1);
 			toasts.childNodes.forEach(el => prevToasts.append(el));
-		} else {
+		} else if (i > 0) {
 			modalStack.splice(i, 1);
 			toastStacks.splice(i, 1);
 		}
@@ -174,7 +174,7 @@ export const closeMenu = () => {
 	currentMenu = null;
 	document.removeEventListener('pointerdown', onPointerDown);
 	document.removeEventListener('keydown', onKeyDown);
-	scrollContainer_.removeEventListener('scroll', closeMenu);
+	scrollContainer_?.removeEventListener('scroll', closeMenu);
 	scrollContainer_ = null;
 	if (prevFocus) {
 		menuIO.unobserve(prevFocus);
@@ -193,7 +193,6 @@ export function openMenu(ev, scrollContainer, items, maybeShelve) {
 	closeMenu();
 	if (!items.length) return;
 
-	prevFocus = document.activeElement;
 	const el = <div className={"menu"+(!maybeShelve?" -always":"")} onClick.stop={async ev => {
 		const btn = ev.target.closest('button[data-i]');
 		if (!btn) return;
@@ -211,7 +210,7 @@ export function openMenu(ev, scrollContainer, items, maybeShelve) {
 	}} role="list">
 		{items.map((it, i) => it.sep ? <hr/> : it.el ?? (
 			it.act ?
-			<button data-i={i} className={it.danger ? 'danger2' : null} disabled={it.disabled} tabIndex={0}>
+			<button data-i={i} className={it.danger ? 'danger2' : null} disabled={it.disabled}>
 				{typeof it.icon === 'string' ? <i className={it.icon}/> : it.icon}
 				{it.label}
 			</button>
@@ -224,7 +223,6 @@ export function openMenu(ev, scrollContainer, items, maybeShelve) {
 	</div>;
 	smartButtonKeyHandler(el);
 	modalStack.at(-1).appendChild(el);
-	if (ev.button < 0) el.firstElementChild.focus();
 	const r = el.getBoundingClientRect();
 	let x = ev.clientX;
 	let y = ev.clientY;
@@ -238,9 +236,14 @@ export function openMenu(ev, scrollContainer, items, maybeShelve) {
 	currentMenu = el;
 	document.addEventListener('pointerdown', onPointerDown);
 	document.addEventListener('keydown', onKeyDown);
-	scrollContainer.addEventListener('scroll', closeMenu);
+
+	scrollContainer?.addEventListener('scroll', closeMenu);
 	scrollContainer_ = scrollContainer;
+
+	prevFocus = document.activeElement;
 	if (prevFocus) menuIO.observe(prevFocus);
+
+	if (!ev.detail) el.querySelector('button')?.focus();
 }
 // endregion
 // region 提示条

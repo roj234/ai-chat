@@ -9,17 +9,12 @@ import {getRandomString} from "../utils/utils.js";
 
 /**
  *
- * @param {{
- * tool: OpenAI.ToolCall,
- * message: AiChat.AssistantMessage,
- * idx: number
- * }} props
+ * @param {AiChat.ToolPart} props
  * @return {JSX.Element}
  */
-export function ToolCallEditor(props) {
-    const { tool: {
-        function: fn
-    }, message } = props;
+export function ToolCallEditor({tools, idx, message}) {
+    const tool = tools[idx];
+    const fn = tool.function;
 
     const formatJson = (s) => {
         try {
@@ -29,22 +24,22 @@ export function ToolCallEditor(props) {
         }
     }
 
-    const index = () => message.tool_calls.indexOf(props.tool);
+    const index = () => tools.indexOf(tool);
 
     const toolName = $state(fn.name);
     const nameError = $state();
 
     const initializeHtml = () => {
-        const initContent = message.tool_responses[index()]?.content || "";
+        const initContent = tool.result?.content || "";
         const
             input = $state(formatJson(fn.arguments)),
             output = $state(initContent),
             argSyntax = $state(),
             argStruct = $state(),
-            toolCallId = $state(props.tool.id);
+            toolCallId = $state(tool.id);
         const reset = () => {
             toolName.value = fn.name;
-            toolCallId.value = props.tool.id;
+            toolCallId.value = tool.id;
             output.value = initContent;
             $update(input);
         };
@@ -77,8 +72,6 @@ export function ToolCallEditor(props) {
             <div className="tool-body">
                 <div className="args-title">返回值<span className={"spacer"}></span>
                     <button className={"rerun-btn"} disabled={() => argSyntax.error || unconscious(argStruct)} onClick={({target}) => {
-                        const idx = index();
-
                         const oldName = fn.name;
                         const oldArg = fn.arguments;
                         fn.name = unconscious(toolName);
@@ -86,12 +79,12 @@ export function ToolCallEditor(props) {
 
                         target.disabled = true;
                         target.innerText = "运行中";
-                        runTools(message, unconscious(selectedConversation), idx, true).finally(() => {
+                        runTools(message, unconscious(selectedConversation), index(), true, undefined, tools).finally(() => {
                             target.disabled = false;
                             target.innerText = "运行";
                             fn.name = oldName;
                             fn.arguments = oldArg;
-                            output.value = message.tool_responses[idx]?.content || "";
+                            output.value = tool.result?.content || "";
                         });
                     }}>
                         运行
@@ -104,14 +97,11 @@ export function ToolCallEditor(props) {
                 <div style={"display:flex;gap:8px"}>
                     <button className={"btn danger"} onClick={() => {
                         const idx = index();
-                        message.tool_calls.splice(idx, 1);
-                        message.tool_responses.splice(idx, 1);
-                        if (!message.tool_calls.length) {
-                            delete message.tool_calls;
-                            delete message.tool_responses;
-                        }
+                        if (idx < 0) return;
+                        tools.splice(idx, 1);
+                        if (!message.tool_calls.length) delete message.tool_calls;
                         $update(updateMessageUI);
-                    }}>删除</button>
+                    }} disabled={Array.isArray(message.content) && message.content.some(it => it.type === 'tools')}>删除</button>
                     <span className={"spacer"}></span>
                     <button className={"btn secondary"} onClick={reset}>重置</button>
                     <button className={"btn primary"} ref={saveBtn} onClick={({target}) => {
@@ -119,11 +109,11 @@ export function ToolCallEditor(props) {
                         fn.arguments = JSON.stringify(argSyntax.obj);
 
                         const outputValue = unconscious(output);
-                        message.tool_responses[index()] = outputValue ? {
+                        tool.result = outputValue ? {
                             success: true,
                             time: Date.now(),
                             content: outputValue
-                        } : { };
+                        } : {};
 
                         base.open = false;
                     }}>保存</button>

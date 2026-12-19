@@ -114,11 +114,6 @@
 
 code, kbd {
     font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
-
-    &.mermaid {
-        display: flex;
-        justify-content: center;
-    }
 }
 
 q:before, q:after { content: none; }
@@ -169,44 +164,44 @@ p {
         /*cursor: not-allowed;*/
     }
 
+    & .table-scroll {
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        margin: var(--spacing-lg, 20px) 0;
+    }
+
     /* 统一表格 */
     & table {
-        border-spacing: 0;
-        font-size: 14px;
-        background: var(--panel-2);
-        border: 1px solid var(--border);
-        border-radius: var(--border-radius-lg);
-        overflow: auto;
-        margin: var(--spacing-lg, 20px) 0;
         width: 100%;
+        border-collapse: collapse;
+        font-size: 14px;
 
-        /* 表头设计 */
-        & thead {
-            background: rgba(255, 255, 255, 0.04);
+        & th, & td {
+            padding: 0.5em;
+            &:not([align]) { text-align: start; }
+
+            &:first-child { padding-inline-start: 6px; }
+            &:last-child { padding-inline-end: 6px; }
         }
 
         & th {
-            padding: 12px 8px;
+            padding-top: 0;
             letter-spacing: 0.3px;
-            border-bottom: 2px solid var(--chip-active-border);
+            color: color-mix(in srgb, var(--accent) 50%, var(--text));
+            border-bottom: 1px solid var(--accent);
+            white-space: nowrap;
         }
 
         & td {
             color: var(--text);
-            padding: 10px 8px;
-            word-break: break-word;
         }
 
-        & tbody tr:not(:last-child) td {
+        & tr:not(:last-child) td {
             border-bottom: 1px solid var(--border);
         }
 
-        & tbody tr {
-            transition: background-color 0.1s ease;
-
-            &:hover {
-                background-color: var(--chip-active);
-            }
+        & tbody tr:hover {
+            background-color: var(--chip-active);
         }
     }
 
@@ -218,5 +213,25 @@ p {
 
         & > :first-child { margin-top: 0.5em; }
         & > :last-child { margin-bottom: 0.5em; }
+    }
+
+    & pre:not([lang]) {
+        background: var(--chip-bg);
+        color: var(--text);
+    }
+}
+
+math {
+    font-size: 20px;
+
+    & mover[accent="true"] mo {
+        position: relative;
+        top: -0.2rem;
+        left: 0.05rem;
+    }
+
+    & msqrt > * {
+        position: relative;
+        top: 0.2rem;
     }
 }

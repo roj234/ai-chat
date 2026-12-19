@@ -139,7 +139,7 @@ export const sseFetch = (url, {key = "", json = true, ...data} = {}, onChunk) =>
 });
 
 
-const neverAccumulate = new Set(["role", "model", "type", "format"]);
+const neverAccumulate = new Set(["role", "model", "type", "format", "id"]);
 /**
  *
  * @param {Object} chunk
@@ -147,14 +147,14 @@ const neverAccumulate = new Set(["role", "model", "type", "format"]);
  */
 export const applyDelta = (chunk, delta) => {
 	if (Array.isArray(delta)) {
-		if (!chunk) chunk = [];
+		chunk ??= [];
 
 		for (const {index, ...item} of delta) {
 			if (index == null) { chunk.push(item); continue; }
 			chunk[index] = applyDelta(chunk[index], item);
 		}
 	} else if (typeof delta === "object") {
-		if (!chunk) chunk = {};
+		chunk ??= {};
 
 		for (const key in delta) {
 			const deltaVal = delta[key];

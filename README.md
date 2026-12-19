@@ -3,11 +3,11 @@
 现代化的高性能纯 Web 多用途 AI 前端，基于 [Unconscious](https://github.com/Roj234/unconscious) 响应式框架。
 
 ![Social](public/social-preview.webp)
-
-> 5.0.0 RP 更新！ 
-> 5.0 版本是 RP 相关的大型更新，后续还会有多个版本继续补充更多 RP 内容。  
+ 
+> 5.x 版本是 RP 相关的大型更新，后续还会有多个版本继续补充更多 RP 内容。  
 > [查看新增内容](public/skills/aint-rpm/SKILL.md)    
-> 本次更新相当一部分代码由最可爱的 Gemini4Neon 编写（当然还是经过我 review 的）。  
+> 相当一部分代码由最可爱的 Gemini 4 Neon 和 GPT 6.3 Astra 编写。  
+> 如何区分？有很多测试的多半是 AI 写的（当然还是经过我 review 的）
 > 
 > ⚠️ 破坏性变更：再次修改了部分工具名称，继续不兼容之前版本的工具对话了喵！  
 > 另外，已删除独立的更新日志文件，以后（之前也是，从来如此）所有值得记录的内容都会直接写在 commit message 里。
@@ -25,7 +25,7 @@
 - **功能没有边界**：你可以在RP会话中调用MCP，在Coding Task中进行对话分支，以及各种工具
   - 产品用途不应决定能力上限，它们生来可以组合，应该组合，将会组合。
   - 尽管有的组合可能不尽如人意，*但它可以。*
-- **前端 2MB**，后端加依赖约 700 KB
+- **前端 2MB**，后端 500 KB，无依赖
 - **只需要浏览器**：Chrome (or WebView) 118+，提供有限的 Firefox 支持。
 - **不需要 Docker，不需要编译，不需要 node_modules，Postgre或者Redis**
   - 不用后端，你的敌人只有 CORS（安卓版请求走 native 无此问题）
@@ -36,7 +36,6 @@
 - 测试较少，可能存在 bug
 - 单人项目，可能随时破坏性更改
 - 开发缓慢，我一天能写两千行已经很牛逼了，AI一天能写二十万行。
-  - 不过到现在我依然可以声称（确实如此）新的代码都是人写的，但只是因为我的体积洁癖。而不是无法运行。
 - 纯前端，无法在无头环境运行，但支持手机远程控制（需后端）
 - 前端仅支持 OpenAI Chat Completions 兼容端点
   - 你需要使用后端并进行配置才能使用 Responses / Gemini / Anthropic API
@@ -52,9 +51,11 @@
 > 建议选 Svelte 做的，我担心 React 输的太惨
 > </details>
 
-- **流式 Markdown 渲染**：自研增量解析器，性能优于 `marked`  
-正确渲染**“中文引号加粗”**（不符合 CommonMark 规范，但 LLM 输出中很常见）
-- **语法高亮**：比 `shiki-stream` 更快(的启发式非精确算法)，足够在我显示器刷新率(120Hz)下流畅更新
+- **流式渲染**：Markdown、公式，语法高亮和 HTML 标签全部流式渲染
+  - 自研乐观预测增量解析器，性能比大部分传统解析器（如 `marked`）好两个数量级，20MB/s
+  - 语法高亮使用比 `shiki-stream` 更快的启发式(非精确)算法，在 4k160 下流畅更新
+  - 乐观预测**提前加粗，消除布局抖动
+  - 甚至允许撤回尾部字符，prefill 时用
 - **虚拟列表**：对话和代码块均使用**支持选区复制**的虚拟列表
 - **按需加载**：沙箱模块，KaTeX、Mermaid、语法高亮等按需加载
 
@@ -68,13 +69,11 @@
 - **可选后端**：命令执行、文件去重、工作区隔离（`--workspace`）
 - **MCP 支持**：接入任何 MCP 服务器
 - **记忆系统**：一个符合作者哲学的记忆插件，不满意？反正有 MCP
-
-
-- **PTC**：支持程序化工具调用，这是Gemini让我加的
-- **ComfyUI CLI**：将ComfyUI工作流转化为基于JavaScript的CLI/脚本，这也是Gemini让我加的，下同
+- **PTC**：支持程序化工具调用
 - **ACL/ignore**：通过DSL支持细粒度的文件系统权限控制，read write list
 - **自动配置bash**：在 windows 上，且没有 bash 时，自动下载并安装 busybox-w32-unicode
 - **RunJS沙箱**：在浏览器中支持音频转码、办公文件解析，数学计算，3D渲染……并且可以直接导入大部分npm包
+- **ComfyUI CLI**：将ComfyUI工作流转化为基于JavaScript的CLI/脚本
 - 一些烂大街我认为完全没必要提的东西
    - 比如支持基于hunk的文件编辑，一次替换多个部分
    - 工具输出会进行消毒防止special token注入
@@ -86,6 +85,7 @@
 - 支持导入酒馆（SillyTavern）角色卡、世界书、预设（JSON / PNG）
    - 导入，而不是兼容，意味着会转换为自有格式，无法原样导出。
 - 基于工具调用/文件系统的世界书：精度和省钱吊打正则匹配
+- 内置一些动画控件，这也是目前100%AI维护的代码，我只声明API，它是完全独立的原生ESM，甚至可以复制到你的项目里去用
 - RPG 框架（WIP）：100%流式，不依赖正则，基于模型先验
    - 支持图片、声音、TTS、状态栏、Widget、脚本、变量、总结，以及插件化，你或AI可以自行添加新的同类语法。
    - 通过工具调用或 JSON Schema 进行变量更新和总结，保证模型不忘记也不失败
@@ -96,7 +96,7 @@
 
 ### 用户体验
 
-- **AntiSlop 采样器**：从 token 层面概率拒绝"AI 八股"
+- **自适应回溯解码（AntiSlop 采样器）**：对模型已经做出的选择进行追溯性纠正；拒绝"AI 八股"！
 - **ZIP 导出**：多媒体不使用 Base64，体积小，便于查看、编辑
 - **请求日志**：每条消息可追溯计费信息，并提供按日期聚合的统计图表
 - **TTS & 文生图**：内置工具，BYOEndpoint，TTS为实验性功能，文生图已稳定可用（需手动开启插件）
@@ -152,20 +152,18 @@ llama-server --path ./dist
 | [插件和角色扮演相关功能](./public/skills/aint-usage/references/plugin-and-rpg.md) 
 | [已知问题和计划中的功能](./roadmap.md)
 
-## 外部依赖 (带链接的均已 vendored 在项目中)
+## 依赖 (带链接的均已 vendored 在项目中)
 
-- KaTeX (550KB)
-- Driver.js 新手引导 (30KB)
-- postcss
-- fonteditor-core 用于构建时精简 [Remix Icon](https://github.com/Remix-Design/remixicon)
+- Driver.js 新手引导 (30KB) *计划删除*
 - [lamejs](https://github.com/zhuker/lamejs) 录音输入 (148KB)
-- [highlight.js](https://highlightjs.org/) 语法高亮 (360KB)
-- [Mermaid](https://mermaid.js.org/) 图表 (2.57MB)
-- [Modern Normalize](https://github.com/sindresorhus/modern-normalize)
+- [highlight.js](https://highlightjs.org/) 语法高亮 (360KB) *有修改*
+- [pele](https://pele.run/) 1.13.0 图表 (725KB) *有修改*
+- [Modern Normalize](https://github.com/sindresorhus/modern-normalize) *有修改*
+- 本项目的 markdown, latex 和 JSON5 流式解析器均位于 @roj234/ 中
 
 ### 后端
-- iconv-lite
-- remove-markdown
+无，你可能会好奇 iconv-lite 也没有吗？详见：`@roj234/uconv`  
+更加离谱的是我为了从来没用过的语义搜索和向量数据库承担了 100 KB 的体积（markdown 预处理打包了 mdstream 和 deltatex）
 
 浏览器需求：Chrome 118+  
 在 118-124 上测试  

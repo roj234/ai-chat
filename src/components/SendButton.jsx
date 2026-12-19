@@ -1,6 +1,8 @@
 import {
 	abortCompletion,
+	finishReasonOf,
 	inputText,
+	isAssistantMessage,
 	MessageRoles,
 	messages,
 	selectedConversation,
@@ -13,7 +15,7 @@ import {getToolInteractiveLevel, TOOL_IS_RUNNING} from "../toolset.js";
 import "./ContextUsage.css";
 import {getContextStrokeColor} from "./contextColor.ts";
 import {DI, DID_SEND_BUTTON} from "../hooks.js";
-import {cannotInsertAfter} from "../inject-message.js";
+import {deniesAppend} from "../inject-message.js";
 import {currentCombinedConfig} from "../presets.js";
 import {immutableObjectMap} from "@roj234/shared/objects";
 
@@ -79,7 +81,7 @@ export const createSendButton = (attachments, submitInput) => {
 		const last = messages.at(-1);
 
 		const text = unconscious(inputText);
-		if (text) return cannotInsertAfter(last) ? null : setIcon(0);
+		if (text) return deniesAppend(last) ? null : setIcon(0);
 
 		const value = unconscious(abortCompletion);
 		setIcon(value ? value.signal.aborted ? 5 : 1 : 0);
@@ -92,8 +94,15 @@ export const createSendButton = (attachments, submitInput) => {
 			return true;
 		}
 
-		if (last.role === 'assistant') {
-			let state = stateMap[last.finish_reason];
+		if (isAssistantMessage(last)) {
+			let state = stateMap[finishReasonOf(last)];
+
+			const internalErrorId = last.error?.name;
+			if (internalErrorId?.endsWith('_limit')) {
+				setIcon(3);
+				return false;
+			}
+
 			const tc = last.tool_calls;
 			if (state == null) {
 				// 手动构造消息
@@ -104,9 +113,8 @@ export const createSendButton = (attachments, submitInput) => {
 
 			if (state === 4) {
 				const conv = unconscious(selectedConversation);
-				const tr = last.tool_responses;
-				for (let i = 0; i < tr.length; i++) {
-					const response = tr[i];
+				for (let i = 0; i < tc.length; i++) {
+					const response = tc[i].result;
 					if (!response) return 0;
 					if (getToolInteractiveLevel(response, tc[i], conv) && !response.content && !response[TOOL_IS_RUNNING])
 						return response.content == null ? null : false;

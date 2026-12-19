@@ -1,4 +1,5 @@
-import {LLM_COST_SCALE} from '../../backend/sync.js';
+import {LLM_COST_SCALE} from '/backend/sync.js';
+import {finishReasonOf} from "/src/states.js";
 
 const positive = n => Number.isFinite(n) && n > 0 ? n : 0;
 const timestamp = n => Number.isFinite(n) && n >= 0 ? n : undefined;
@@ -56,13 +57,13 @@ export function buildData(messages, logs = []) {
 		const start = timestamp(b?.time) ?? time;
 		// stop → 用户 → 下一次请求：两段空档都不计时，实际请求和工具仍按区间统计。
 		if (betweenTurns && start != null) events.push({time: start, key: 'skip'});
-		stopped = m.finish_reason === 'stop';
+		stopped = finishReasonOf(m) === 'stop';
 		betweenTurns = false;
 		const duration = positive(b?.duration) || Math.max(positive(m.think?.duration), positive(b?.latency));
 		let cursor = interval(start, duration, 'thinking');
-		m.tool_calls?.forEach((call, i) => {
-			const resp = m.tool_responses?.[i];
-			const name = call?.function?.name;
+		m.tool_calls?.forEach(call => {
+			const resp = call.result;
+			const name = call.function?.name;
 			if (!name || !resp) return;
 			const ms = positive(resp.duration);
 			const toolStart = timestamp(resp.time) ?? cursor;

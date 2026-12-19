@@ -14,3 +14,6 @@ export const EVENT_BUS = {
 export const messages = {value: []};
 
 export const auxMainlyTouch = true;
+export const STREAM_SIGNAL = Symbol('StreamSignal');
+
+export {finishReasonOf} from '../../../src/message-roles.js';

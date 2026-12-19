@@ -124,7 +124,6 @@ export function registerSearchRoutes(router) {
 			const score = vectorKeys.get(msg.id);
 			if (score != null) msg.cossim = score;
 
-			delete msg.tool_responses;
 			delete msg.tool_calls;
 			delete msg.reasoning_details;
 

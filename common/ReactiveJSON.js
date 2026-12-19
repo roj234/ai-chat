@@ -2,11 +2,11 @@ import {createJsonParser} from '@roj234/stream-json';
 import {NestedMap} from 'unconscious/common/NestedMap.js';
 // TODO 移除对内部API的使用
 import {
+	$cleanup,
 	$state,
 	$unwatch,
 	$update,
 	$watch,
-	$watchWithCleanup,
 	__capture,
 	__createState,
 	appendChildren,
@@ -15,14 +15,16 @@ import {
 	isReactive,
 	unconscious
 } from "unconscious";
-import {createStreamingMarkdownParser, registerCodeBlockRenderer} from "/src/markdown/markdown.js";
+import {createMarkdownWidget, registerCodeBlockRenderer} from "/src/markdown/markdown.js";
 import {EditableMessageRoles, MessageCopyHandler, MessageRoles} from "/src/states.js";
 import {JsonEditor} from "/src/components/JsonEditor.jsx";
 import {schemaToTypeScriptDefinition, validateAndShowError} from "unconscious/common/json-schema-utils.js";
-import {USER_PROMPT_ROLE} from "../plugins/pluginApi.js";
+import {USER_PROMPT_ROLE} from "/plugins/pluginApi.js";
+import {markMessageDirty} from "/src/database.js";
 
 const IS_FINISHED = debugSymbol('is_finished');
 const SYM = debugSymbol("REACTIVE_JSON");
+export const REACTIVE_CONTENT = debugSymbol("ContentRef");
 
 /**
  * 将 JSON Schema 转换为类 TypeScript 接口的文本格式
@@ -70,22 +72,21 @@ export function $once(proxy, element) {
  * @returns {HTMLElement} 返回容器本身
  */
 export function createReactiveMarkdown(container, value) {
-	let parser = createStreamingMarkdownParser(container);
-	let prevLen = 0;
+	if (!isReactive(value)) return createMarkdownWidget(() => value || "", {}, container);
 
-	if (isReactive(value)) {
-		$watchWithCleanup(value, () => {
-			const text = unconscious(value) || "";
-			parser.write(text.slice(prevLen));
-			if (value[IS_FINISHED]) parser.end();
-			prevLen = text.length;
-		});
-	} else {
-		parser.write(value || "");
-		parser.end();
-	}
+	const signal = $state(1);
+	const cb = () => {
+		if (value[IS_FINISHED]) signal.value = 0;
+		else $update(signal);
+	};
+	$watch(value, cb);
+	$cleanup(container, [value, cb]);
 
-	return container;
+	return createMarkdownWidget(
+		() => unconscious(value) || "",
+		{signal},
+		container
+	);
 }
 
 /**
@@ -95,36 +96,36 @@ export function createReactiveMarkdown(container, value) {
  * @param {(data: import("unconscious").Reactive<Object>) => import("unconscious").Renderable} renderer
  * @param {(self: AiChat.Message, output: AiChat.Message[]) => void} compose
  * @param {OpenAI.Schema | function(AiChat.AssistantMessage): OpenAI.Schema} schema
- * @param {(conversation: AiChat.Conversation, messages: AiChat.Message[], assistantResponse: AiChat.AssistantMessage) => void | Promise<void>} [onCompleted]
+ * @param {(conversation: AiChat.Conversation, messages: AiChat.Message[], message: AiChat.AssistantMessage) => void | Promise<void>} [onCompleted]
  */
 export function registerSchemaMessageRole(id, name, renderer, compose, schema, onCompleted) {
 	EditableMessageRoles.add(id);
 	MessageRoles[id] = {
+		//role: 'assistant',
 		name,
 		compose,
-		onCompleted(conversation, messages, config, log) {
-			const assistantResponse = messages.at(-1);
-			const content = assistantResponse.content;
-			assistantResponse.role = id;
-
-			const parser = createJsonParser(AS_IS, {json5: true});
-			parser.write(config.jsonSupport ? content : content.replace(/^\s*```json\s+|\s*```\s*$/, ""));
-			assistantResponse.content = parser.end(true);
-
+		onCompleted(conv, config, message, log, messages) {
 			const userMessage = messages.at(-2);
 			if (userMessage.role === USER_PROMPT_ROLE) {
 				delete userMessage.prompt;
-				// 需要换一个对象才能让 keyFunc 更新
-				// TODO 以后可以在这里放hook实现regen
-				messages[messages.length - 2] = {
+				// 让 MessageList 更新
+				markMessageDirty(messages[messages.length - 2] = {
 					...userMessage,
 					role: 'user'
-				}
+				});
+				//updateMessageIf(conv);
 			}
 
-			if (onCompleted) return onCompleted(conversation, messages, assistantResponse);
+			const content = message.content;
+			const parser = createJsonParser(AS_IS, {json5: true});
+			parser.write(config.jsonSupport ? content : content.replace(/^\s*```json\s+|\s*```\s*$/, ""));
+			message.role = id;
+			message.content = parser.end(true);
+			//markMessageDirty(message);
+
+			if (onCompleted) return onCompleted(conv, messages, message);
 		},
-		renderContent(self, chunks, index, isEditing) {
+		renderContent(self, chunks, index, isEditing, msgs, defaultRenderContent) {
 			self[MessageCopyHandler] = () => JSON.stringify(self.content, null, 2);
 
 			chunks.push({
@@ -149,13 +150,12 @@ export function registerSchemaMessageRole(id, name, renderer, compose, schema, o
 							{() => unconscious(err) && <pre className={"error"} >{err}</pre> }
 						</div>);
 					} else {
-						let content = self.content;
-						if (self.finish_reason !== 'stop' && self.finish_reason !== 'tool_calls')
-							content = $state(content, true);
-						return (<pre className={"code-block"} lang={id}><code lang={id}>{renderer(content)}</code></pre>);
+						return (<pre className={"code-block"} lang={id}><code lang={id}>{renderer(self.content)}</code></pre>);
 					}
 				}
 			});
+
+			//defaultRenderContent(self, chunks);
 		}
 	}
 

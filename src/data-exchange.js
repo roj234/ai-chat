@@ -27,14 +27,22 @@ export const importConversationData = async (conv, messages_, batch) => {
 	if (typeof conv.title !== "string") conv.title = "";
 
 	if (messages_) {
+		let lastWithTool;
+		let j = 0;
+
 		for (let i = 0; i < messages_.length;) {
 			const msg = messages_[i];
 			delete msg.id;
+			if (msg.tool_calls) {
+				lastWithTool = msg.tool_calls;
+				j = 0;
+			}
+
 			if (msg.role === 'tool') {
-				(messages_[i-1].tool_responses ??= []) .push({
+				lastWithTool[j++].result = {
 					success: true,
 					content: msg.content
-				});
+				};
 				messages_.splice(i, 1);
 			} else {
 				if (msg.role === 'assistant') {

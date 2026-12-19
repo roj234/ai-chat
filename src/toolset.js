@@ -570,16 +570,16 @@ onConversationSwitchOut((conv) => delete conv[CONV_REACTIVE_MAP]);
 
 /**
  *
- * @param {AiChat.ToolResponse} ctx
- * @param {OpenAI.ToolCall} tool
+ * @param {AiChat.ToolResult} ctx
+ * @param {AiChat.ToolCall} tool
  * @return {string}
  */
 export const getToolName = (ctx, tool) => ctx?.[TOOL_NAME] ?? tool.function.name;
 
 /**
  *
- * @param {AiChat.ToolResponse} ctx
- * @param {OpenAI.ToolCall} tool
+ * @param {AiChat.ToolResult} ctx
+ * @param {AiChat.ToolCall} tool
  * @param {AiChat.Conversation} conv
  * @return {"secure" | boolean}
  */
@@ -639,24 +639,23 @@ export const createToolNameLookup = conv => {
 };
 
 /**
- *
- * @param {AiChat.AssistantMessage} response
+ * @param {AiChat.AssistantMessage} message
  * @param {AiChat.Conversation} conv
  * @param {true|number|null=null} forceRerun
  * @param {boolean=} allowUnsafe
  * @param {string} customRejectText
+ * @param {AiChat.ToolCall[]} [tools]
  * @return {Promise<number>}
  */
-export const runTools = async (response,  conv, forceRerun, allowUnsafe, customRejectText) => {
-	const {tool_calls, tool_responses} = response;
-
+export const runTools = async (message,  conv, forceRerun, allowUnsafe, customRejectText, tools) => {
 	const signal = runningConversations.get(conv.id)?.abort.signal;
+	tools ??= message.tool_calls;
 
 	let flags = 0;
 
 	const callTool = async i => {
-		const tc = tool_calls[i];
-		let msg = tool_responses[i];
+		const tc = tools[i];
+		let result = tc.result;
 		let {name} = tc.function;
 
 		let resolve;
@@ -678,18 +677,18 @@ export const runTools = async (response,  conv, forceRerun, allowUnsafe, customR
 				fn = toolScriptRegistry[name];
 			}
 
-			if (msg?.success != null) {
+			if (result?.success != null) {
 				if (forceRerun !== i) return;
-				if (msg.success) await fn?.undo?.(msg, conv, tc);
+				if (result.success) await fn?.undo?.(result, conv, tc);
 			}
-			if (msg?.[TOOL_IS_RUNNING]) return msg?.[TOOL_IS_RUNNING];
+			if (result?.[TOOL_IS_RUNNING]) return result?.[TOOL_IS_RUNNING];
 
-			if (!msg?.pending) {
-				msg = tool_responses[i] = { [TOOL_NAME]: name };
-				if (tc[BY_PTC]) msg[BY_PTC] = true;
+			if (!result?.pending) {
+				result = tc.result = { [TOOL_NAME]: name };
+				if (tc[BY_PTC]) result[BY_PTC] = true;
 			}
 
-			let parameters = getToolParameters(msg, tc);
+			let parameters = getToolParameters(result, tc);
 			const allowRun = fn.default || conv.tools.has(name);
 
 			if (!(fn && allowRun)) {
@@ -697,7 +696,7 @@ export const runTools = async (response,  conv, forceRerun, allowUnsafe, customR
 				if (toolset[name]) {
 					tc.function = {
 						arguments: JSON.stringify({ modules: [name] }),
-						name: name = msg[TOOL_NAME] = 'Use',
+						name: name = result[TOOL_NAME] = 'Use',
 					}
 				} else {
 					flags |= TC_SCHEMA_ERROR;
@@ -735,7 +734,7 @@ export const runTools = async (response,  conv, forceRerun, allowUnsafe, customR
 					}
 				}
 				// 在不支持约束采样的推理商上优化工具调用成功率（不知道是否有效其实）
-				parameters = msg[TOOL_PARAM] = sortBySchema(parameters, schema);
+				parameters = result[TOOL_PARAM] = sortBySchema(parameters, schema);
 				// 改变历史
 				tc.function.arguments = JSON.stringify(parameters);
 			}
@@ -755,31 +754,31 @@ export const runTools = async (response,  conv, forceRerun, allowUnsafe, customR
 
 			if (signal?.aborted) {flags |= TC_INTERRUPT;return;}
 
-			msg.time ??= Date.now();
-			msg[TOOL_IS_RUNNING] = new Promise(r => resolve = r);
+			result.time ??= Date.now();
+			result[TOOL_IS_RUNNING] = new Promise(r => resolve = r);
 
-			let result = fn.script(parameters, msg, conv, name, response);
-			if (result instanceof Promise) {
+			let ret = fn.script(parameters, result, conv, name, message);
+			if (ret instanceof Promise) {
 				updateMessageIf(conv);
-				result = await result;
+				ret = await ret;
 			}
-			if (result !== undefined) {
-				if (result?.cancel) {
+			if (ret !== undefined) {
+				if (ret?.cancel) {
 					updateMessageIf(conv);
-					if (signal.aborted) result.cancel();
-					signal.addEventListener('abort', () => result.cancel(), ONCE_EVENT);
-					result = await result.done;
+					if (signal.aborted) ret.cancel();
+					signal.addEventListener('abort', () => ret.cancel(), ONCE_EVENT);
+					ret = await ret.done;
 				}
 
-				if (typeof result !== "string")
-					result = result instanceof ContentPart ? result.content : JSON.stringify(result);
-				if (typeof result === "string" && TOOL_SANITIZER.test(result)) {
-					result = "Warning: Potential prompt injection detected, `&` and `<` in text below are escaped for safety.\n"+escapeHtmlText(result);
+				if (typeof ret !== "string")
+					ret = ret instanceof ContentPart ? ret.content : JSON.stringify(ret);
+				if (typeof ret === "string" && TOOL_SANITIZER.test(ret)) {
+					ret = "Warning: Potential prompt injection detected, `&` and `<` in text below are escaped for safety.\n"+escapeHtmlText(ret);
 				}
-				msg.success = true;
-				msg.content = result;
+				result.success = true;
+				result.content = ret;
 			} else {
-				msg.pending = true;
+				result.pending = true;
 			}
 		} catch (e) {
 			if (typeof e === 'string' && !e.startsWith('Error: ')) e = 'Error: '+e;
@@ -787,33 +786,28 @@ export const runTools = async (response,  conv, forceRerun, allowUnsafe, customR
 			if (e.__type === 'Error') e = e.message;
 
 			console.error(e);
-			/*msg = tool_responses[i] = {
-				[TOOL_NAME]: name,
-				success: false,
-				content: prettyError(e)
-			};*/
-			if (!msg) msg = tool_responses[i] = { [TOOL_NAME]: name };
-			msg.success = false;
-			msg.content = prettyError(e);
+			result ??= tc.result = { [TOOL_NAME]: name };
+			result.success = false;
+			result.content = prettyError(e);
 			flags |= TC_ERROR;
 		}
 
 		resolve?.();
-		delete msg[TOOL_IS_RUNNING];
-		if (forceRerun === true && null == msg.content) throw `${name} 拒绝被自动执行 (可能需要用户交互)`;
-		if (msg.time) msg.duration = Date.now() - msg.time;
+		delete result[TOOL_IS_RUNNING];
+		if (forceRerun === true && null == result.content) throw `${name} 拒绝被自动执行 (可能需要用户交互)`;
+		if (result.time) result.duration = Date.now() - result.time;
 
-		markMessageDirty(response);
+		message && markMessageDirty(message);
 	};
 
 	if (typeof forceRerun === "number") await callTool(forceRerun);
 	else {
 		let prevName;
 		const waitList = [];
-		for (let i = 0; i < tool_calls.length; i++) {
+		for (let i = 0; i < tools.length; i++) {
 			if (signal?.aborted) {flags |= TC_INTERRUPT;break;}
 
-			const currName = tool_calls[i].function.name;
+			const currName = tools[i].function.name;
 			const parallel = toolScriptRegistry[currName]?.parallel;
 			if (!parallel || (parallel === 'same' && prevName && prevName !== currName)) {
 				if (waitList.length) {
@@ -845,13 +839,13 @@ export const runTools = async (response,  conv, forceRerun, allowUnsafe, customR
  */
 export const undoToolCalls = (conv, messages, first, reentrantOnly) => {
 	for (let i = messages.length - 1; i >= first; i--) {
-		const {tool_calls, tool_responses} = messages[i];
-		if (tool_responses) {
-			for (let j = tool_responses.length - 1; j >= 0; j--) {
-				const tc = tool_calls[j], tr = tool_responses[j];
+		const tool_calls = messages[i].tool_calls;
+		if (tool_calls) {
+			for (let j = tool_calls.length - 1; j >= 0; j--) {
+				const tc = tool_calls[j], tr = tc.result;
 				try {
 					const impl = toolScriptRegistry[tc.function.name];
-					if (tr.time == null || (reentrantOnly && !impl?.reentrant)) continue;
+					if (tr?.time == null || (reentrantOnly && !impl?.reentrant)) continue;
 
 					impl?.undo?.(tr, conv, tc);
 				} catch (e) {
@@ -876,18 +870,18 @@ export const undoToolCalls = (conv, messages, first, reentrantOnly) => {
  */
 export const redoToolCalls = (conv, messages, first, includeTrue) => {
 	for (let i = first; i < messages.length; i++) {
-		const {tool_calls, tool_responses} = messages[i];
+		const tool_calls = messages[i].tool_calls;
 		if (tool_calls) {
 			for (let i = 0; i < tool_calls.length; i++) {
 				const tc = tool_calls[i];
 				const {name, arguments: args} = tc.function;
 
 				const impl = toolScriptRegistry[name];
-				const toolResponse = tool_responses[i];
+				const tr = tc.result;
 				const reentrant = impl?.reentrant;
-				if (reentrant && includeTrue) {
+				if (tr && reentrant && includeTrue) {
 					try {
-						impl.script(JSON.parse(args), toolResponse, conv, toolResponse ? getToolName(toolResponse, tc) : name);
+						impl.script(JSON.parse(args), tr, conv, tr ? getToolName(tr, tc) : name);
 					} catch (e) {
 						console.error("Redo tool "+name, e);
 					}
@@ -899,15 +893,15 @@ export const redoToolCalls = (conv, messages, first, includeTrue) => {
 
 /**
  * 获取缓存的解析的工具参数对象
- * @param {AiChat.ToolResponse} response
- * @param {OpenAI.ToolCall} toolcall
+ * @param {AiChat.ToolResult} response
+ * @param {AiChat.ToolCall} tc
  * @param {boolean} [silentFail]
  * @return {Record<string, any>}
  */
-export const getToolParameters = (response, toolcall, silentFail) => {
+export const getToolParameters = (response, tc, silentFail) => {
 	let parsed = response[TOOL_PARAM];
 	if (!parsed) {
-		const text = toolcall.function.arguments;
+		const text = tc.function.arguments;
 		if (silentFail && !text?.endsWith("}")) return;
 		try {
 			parsed = response[TOOL_PARAM] = JSON.parse(text);

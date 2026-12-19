@@ -4,7 +4,7 @@ import {fileAccess} from "./Mounts.js";
 import {createAsyncQueue, stringCompare} from "/common/pure-utils.js";
 import {EVENT_BUS} from "/src/states.js";
 import {PLACEHOLDERS} from "/src/utils/placeholder.js";
-import {showToast} from "../../src/components/Layer.js";
+import {showToast} from "/src/components/Layer.js";
 
 const SKILL_INFO = debugSymbol("Skills");
 const glob = fileAccess("list");
@@ -36,9 +36,7 @@ PLACEHOLDERS['skill'] = async (conv, name) => {
  */
 const Skill = {
 	name: "Skill",
-	description: `Read one skill's content.
-When users ask you to perform tasks, check if any of the available skills match and invoke Skill tool.
-Skills provide specialized capabilities and domain knowledge.`,
+	description: `Load a skill and its resource when its specialized knowledge, workflow, or assets are useful for the task.`,
 	parameters: {
 		type: "object",
 		properties: {
@@ -50,7 +48,7 @@ Skills provide specialized capabilities and domain knowledge.`,
 		const cache = (await getSkillCache(conv)).index;
 		const arr = cache[name];
 		if (!arr) throw `Skill ${name} not found.
-Note: To avoid cache miss, new skills are not loaded automatically, create a new session or reload current session to flush skills.`
+May you need to flush skill list?`
 		let [path, offset, str] = arr;
 
 		if (null == str) {
@@ -75,7 +73,7 @@ const copyFile = (name, conv) => fetch("skills/"+name).then(res => res.blob()).t
 	ignoreWP: true
 }, 0, conv));
 
-const SKILL_VERSION = "6";
+const SKILL_VERSION = "7";
 const nothing = {};
 
 EVENT_BUS.on('convCacheClear', (conv) => { delete conv[SKILL_INFO]; });
@@ -147,7 +145,7 @@ export async function getSkillCache(conv) {
 
 		return conv[SKILL_INFO] = {
 			index,
-			prompt: (sortable.length ? prompt.slice(0, -1) : 'No skills available.\n') + '</skills>'
+			prompt: (sortable.length ? prompt.slice(0, -1) : '<skills>No skills installed.') + '</skills>'
 		};
 	}
 

@@ -687,6 +687,7 @@ export const createExplorerWidget = (fs, cwd) => {
 		}
 
 		const vl = /** @type {VirtualList} */scrollContainer.firstElementChild.list;
+		if (!vl) return;
 
 		const toX = cx => cx - box.left + scrollContainer.scrollLeft;
 		const toY = cy => cy - box.top + scrollContainer.scrollTop;
@@ -969,15 +970,18 @@ export const createExplorerWidget = (fs, cwd) => {
 			size: 0
 		};
 		processNameInput(e, () => {
-			const name = e.name;
+			let name = e.name;
 			if (!name) {
 				const idx = sorted.indexOf(e);
 				sorted.splice(idx, 1);
 				return;
 			}
 
+			const res = createNameConflictResolver();
+			name = res(name);
+
 			const path = joinPath(cwd.value, name);
-			call('write', {path, content: ''}).then(
+			call('write', { path, content: '', overwrite: false }).then(
 				() => {
 					highlightAfterChange = path;
 					$update(cwd);

@@ -8,7 +8,14 @@ import {
 	toolScriptRegistry,
 	toolset
 } from "/src/toolset.js";
-import {conversations, EVENT_BUS, findConversation, messages, switchToConversation} from "/src/states.js";
+import {
+	conversations,
+	EVENT_BUS,
+	findConversation,
+	finishReasonOf,
+	messages,
+	switchToConversation
+} from "/src/states.js";
 import {agentLoop} from "/src/api-request.js";
 import {$stampLock, $state, $unwatch, $watch} from "unconscious";
 import {renderMarkdownToString} from "/src/markdown/markdown.js";
@@ -181,8 +188,8 @@ class Chatbot {
 		const messages = this.#messages;
 		const lock = this.#lock;
 
-		let result = messages.at(-1)?.finish_reason;
-		if (result === 'stop') return;
+		let result = finishReasonOf(messages.at(-1));
+		if (result && result !== 'tool_calls') return;
 
 		do {
 			result = await agentLoop(conversation, lock);
@@ -197,11 +204,11 @@ class Chatbot {
 				}
 				if (error) textContent += '\n\n发生错误：\n'+prettyError(error);
 
-				if (am.tool_responses) {
+				if (am.tool_calls) {
 					const toolCalls = am.tool_calls;
 					for (let i = 0; i < toolCalls.length; i++){
 						const tc = toolCalls[i];
-						const ctx = am.tool_responses[i];
+						const ctx = tc.result;
 						let name = getToolName(ctx, tc);
 						const secure = getToolInteractiveLevel(ctx, tc, conversation) === 'secure';
 						try {

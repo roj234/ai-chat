@@ -240,7 +240,7 @@ export function runTrial(trial, steps = 50) {
 // 定点回归用例（fuzz 看不到的返回值/降级状态问题）
 // ============================================================================
 
-/** pop 删掉最后一条后 inUse 变 0，deactivate() 会重建 path；不能在此基础上再 pop 一次 */
+/** pop 删掉最后一条后 inUse 变 0，降级时可见路径也只能缩短一次 */
 function popAfterDeactivate() {
 	const {conv, bm} = freshManager();
 	const popped = bm.pop();
@@ -310,7 +310,51 @@ function deleteLastBranchClearsChildren() {
 	return true;
 }
 
+function retryFromParent() {
+	const {conv, bm} = freshManager(3);
+	bm.setLeaf(bm[0]);
+	const failed = {id: 4};
+	bm.push(failed);
+	assert(bm.pop() === failed, 'pop 应返回失败消息');
+	assert(ids(bm) === '1' && conv.bm_leaf === 1, '只剩一个旧分支时也要停在父节点');
+	assert(ids(bm.childrenOf()) === '2', '应能查询唯一的隐式后继');
+	validate(bm, conv, 'retry-pop');
+
+	const saved = {bm_leaf: conv.bm_leaf};
+	const loaded = enableBranchesForTest(saved, structuredClone(bm.raw.slice(1)));
+	assert(ids(loaded) === '1', '重载不能自动进入旧回答');
+	loaded.switchBranch(undefined, 0);
+	assert(ids(loaded) === '1,2,3', '恢复单分支时应进入原对话末尾');
+	loaded.setLeaf(loaded[0]);
+	loaded.push({id: 5}, {id: 6});
+	loaded.setLeaf(loaded[0]);
+	loaded.push({id: 7});
+	loaded.pop();
+	assert(ids(loaded) === '1' && ids(loaded.childrenOf()) === '2,5', '多分支 pop 后不能选中兄弟或留下失效节点');
+	loaded.push({id: 8});
+	assert(ids(loaded) === '1,8' && loaded.parentOf(loaded[1]) === loaded[0], '重试应挂在原父节点下');
+	loaded.splice(1, 1);
+	assert(ids(loaded) === '1,5,6', '手动删除应切回相邻分支末尾');
+	validate(loaded, saved, 'retry-splice');
+	return true;
+}
+
+function rootContinuation() {
+	const conv = {bm_leaf: 0};
+	const bm = enableBranchesForTest(conv, [{id: 1}, {id: 2}]);
+	assert(!bm.length && ids(bm.childrenOf()) === '1', '空路径应能找到首条消息');
+	bm.push({id: 3});
+	bm.pop();
+	assert(conv.bm_leaf === 0 && !bm.length, '回到根节点时保留游标 0');
+	bm.switchBranch(undefined, 0);
+	assert(ids(bm) === '1,2', '恢复根节点下的分支');
+	validate(bm, conv, 'root-continuation');
+	return true;
+}
+
 export const branchFuzzTests = [
+	[retryFromParent, 'BranchManager 重试、重载和恢复后续分支'],
+	[rootContinuation, 'BranchManager 根节点保留未选择的分支'],
 	[() => { for (let t = 0; t < 300; t++) runTrial(t); return true; }, "BranchManager fuzz test random"],
 	[() => { for (let t = 0; t < 300; t++) { setSeed(t * 7919 + 13); runTrial(t); } return true; }, "BranchManager fuzz test static"],
 	[popAfterDeactivate, "BranchManager pop: 降级时不会多删一条可见消息"],

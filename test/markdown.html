@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Markdown 渲染测试</title>
+    <script type="module" src="./markdown-preview.js"></script>
+    <style>
+        #lab { margin: auto; max-width: 1600px; height:100dvh; display:flex; flex-direction:column; background:var(--bg); color:var(--text); font:15px/1.6 system-ui; }
+        #tools { display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:12px 16px; }
+        #tools strong { margin-right:auto; font-size:18px; }
+        #tools :is(button,select,input) { background:var(--panel); color:inherit; border:1px solid var(--border); padding:6px 12px; border-radius:8px; cursor:pointer; }
+        #tools button:disabled { opacity:.45; cursor:default; }
+        #tools #step { width:6em; }
+        #tools button:enabled:hover { border-color:var(--accent); }
+        #tools #play { background:var(--accent); color:white; }
+        #panes { flex:1; min-height:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:100%; gap:1px; background:var(--border); border-top:1px solid var(--border); }
+        .lab-pane { background:var(--card); display:flex; flex-direction:column; min-height:0; }
+        .lab-label { display:flex; justify-content:space-between; background:var(--panel); padding:8px 16px; font-size:13px; color:var(--muted); }
+        #source, #preview { flex:1; min-height:0; padding:16px; overflow:auto; }
+        #source { background:transparent; color:inherit; font:14px/1.7 monospace; border:0; resize:none; tab-size:4; }
+        #source:focus { outline:1px solid var(--focus); outline-offset:-1px; }
+        #error { color:var(--error-text-color); background:var(--error-bg); padding:8px 16px; overflow-wrap:anywhere; }
+        @media(max-width:720px) { #panes { grid-template-columns:100%; grid-template-rows:2fr 3fr; } }
+    </style>
+</head>
+<body id="lab">
+    <header id="tools">
+        <strong>Markdown 渲染测试</strong>
+        <button id="reset">恢复示例</button>
+        <button id="clear">清空</button>
+        <select id="chunk" aria-label="流式分块大小">
+            <option value="1">每次 1 字符</option>
+            <option value="8" selected>每次 8 字符</option>
+            <option value="64">每次 64 字符</option>
+        </select>
+        <button id="play">模拟流式输出</button>
+        <button id="pause" disabled>暂停</button>
+        <label>步长 <input type="number" id="step" min="1" step="1" value="1" required> 字符</label>
+        <button id="back">步退</button>
+        <button id="forward">步进</button>
+    </header>
+    <div id="error" role="alert" hidden></div>
+    <main id="panes">
+        <section class="lab-pane">
+            <label class="lab-label" for="source">Markdown 源码</label>
+            <textarea id="source" spellcheck="false" placeholder="输入或粘贴 Markdown…"># 渲染示例
+
+试试 **粗体**、*斜体*、`行内代码` 和 [链接](https://example.com)。
+
+> 点击「模拟流式输出」，观察未闭合的标记如何渲染。
+
+- 列表项目
+  - 嵌套项目
+
+| 模式 | 用途 |
+| :--- | ---: |
+| 实时 | 编辑预览 |
+| 流式 | 检查分块 |
+
+```javascript
+const greet = name => `你好，${name}！`;
+console.log(greet('Aint'));
+```
+
+&lt;details&gt;
+&lt;summary&gt;展开查看 HTML 示例&lt;/summary&gt;
+
+使用 &lt;kbd&gt;Ctrl&lt;/kbd&gt; + &lt;kbd&gt;V&lt;/kbd&gt; 粘贴内容。
+
+&lt;/details&gt;</textarea>
+        </section>
+        <section class="lab-pane">
+            <div class="lab-label">渲染结果 <span id="status">加载中…</span></div>
+            <div id="preview"></div>
+        </section>
+    </main>
+</body>
+</html>

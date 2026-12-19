@@ -26,14 +26,7 @@ const finish = async (response, message, conv) => {
  */
 export const Wait = {
 	name: "Wait",
-	description:
-		"Wait for user message or asynchronous notifications. "
-		+ "Returns early with `interrupt` if a message is injected; otherwise returns `timeout`."
-		+ "\n"
-		+ "Use for timed interactions (QTE), reminders, or waiting real-time events. "
-		+ "\n"
-		+ "Note for QTE: account reading / typing latency. The user needs time to read the prompt, think, type, and send. "
-		+ "10 seconds is only appropriate for single-key / single-click prompts. ",
+	description: "Wait for a user message or asynchronous notification, returning early on arrival.",
 	interactive: true,
 	parameters: {
 		type: "object",
@@ -101,7 +94,7 @@ export const Wait = {
 			return new Promise((resolve) => {
 				const cancel = EVENT_BUS.onoff('messageInject', conv_ => {
 					if (conv_ === conv) {
-						resolve(`interrupt: ${now - response.time}ms elapsed`);
+						resolve(`interrupt: ${Date.now() - response.time}ms elapsed`);
 						clearTimeout(t);
 						cancel();
 					}
@@ -109,7 +102,7 @@ export const Wait = {
 
 				const t = setTimeout(() => {
 					cancel();
-					resolve(`timeout: ${now - response.time}ms elapsed`);
+					resolve(`timeout: ${Date.now() - response.time}ms elapsed`);
 				}, ddl - response.time);
 			});
 		}

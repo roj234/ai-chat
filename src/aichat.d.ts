@@ -68,7 +68,7 @@ declare global {
             /** 断点续传 & 分支结合时的临时 parent id */
             resumeParent?: number;
             /** Schema 模式使用的自定义渲染器ID和后处理函数 */
-            roleId?: string;
+            callback?: string;
 
             /** 已激活的模块(技能) */
             activatedModules?: Set<string>,
@@ -80,7 +80,7 @@ declare global {
             /** 当前已用上下文大小（从response的usage提取） */
             contextUsage?: number;
 
-            /** 分支对话，最后一条对话的ID */
+            /** 分支对话当前路径终点在 raw 中的下标，0 表示根节点 */
             bm_leaf?: number;
 
             mnt?: Record<string, Mount>;
@@ -108,9 +108,13 @@ declare global {
             sa_notify?: number;
         }
 
-        export type Message = BaseMessage | AssistantMessage | FoldedMessage;
+        export type Message = AssistantMessage | FoldedMessage | BaseMessage;
 
-        type BaseMessage = OpenAI.Message & {
+        type OutputPart = {type: 'think', think: Thinking} | {type: 'tools', index: number};
+        type ExtendContent<T> = T extends {role: 'assistant'} ? Omit<T, 'content'> & {
+            content: T extends {content?: infer C} ? C | (Extract<C, any[]>[number] | OutputPart)[] : never
+        } : T;
+        type BaseMessage = ExtendContent<OpenAI.Message> & {
             // No 'tool' type here
             role: string | OpenAI.Role;
             id: number;
@@ -136,8 +140,6 @@ declare global {
             end: number;
         }
 
-        type FinishReason = 'length' | 'tool_calls' | 'stop' | 'error' | 'interrupt';
-
         type AssistantMessage = BaseMessage & {
             role: 'assistant';
             model: string;
@@ -146,11 +148,12 @@ declare global {
              */
             think?: Thinking;
             reasoning_details?: OpenAI.ReasoningDetail[];
-            tool_calls?: OpenAI.ToolCall[]; // or reactive
-            tool_responses?: ToolResponse[];
-            finish_reason: FinishReason;
+            tool_calls?: ToolCall[];
             log?: BillingLog;
+            partial?: 'length' | 'interrupt' | 'generating';
         }
+
+        type ToolCall = OpenAI.ToolCall & { result?: ToolResult; }
 
         export type MessageListItem = {
             key: BaseMessage | AssistantMessage,
@@ -160,7 +163,7 @@ declare global {
             content: ResponseContentPart[];
         }
 
-        type ToolResponse = {
+        type ToolResult = {
             // 工具调用时间统计
             time: number;
             duration?: number;
@@ -168,10 +171,7 @@ declare global {
             content?: string | OpenAI.ContentPart[];
             success?: boolean;
 
-            delegatedCalls?: {
-                tool_calls: OpenAI.ToolCall[],
-                tool_responses: ToolResponse[],
-            }
+            delegatedCalls?: ToolCall[]
         } & Record<string, any>;
 
         export type Thinking = {
@@ -191,12 +191,13 @@ declare global {
             endpoint: string
             accessToken: string
             model: string
-            mode: 'chat' | 'completions'
+            // WIP and rename to protocol
+            mode: 'chat' | 'completions' | 'responses' | 'anthropic' | 'gemini'
             max_completion_tokens: number
 
             template: string
 
-            canPrefill: boolean
+            canPrefill: boolean | 'echo'
             prefillPath: string
 
             forceThink: boolean | null
@@ -231,13 +232,9 @@ declare global {
         type SamplingConfig = {
             temperature: number
             top_p: number
-            top_k: number
             min_p: number
-            frequency_penalty: number
-            presence_penalty: number
             stop: string[]
             antiSlop: Record<string, number>
-            logit_bias: Record<string, number>
         }
 
         type PromptConfig = {
@@ -258,7 +255,7 @@ declare global {
 
             reviewRequest: boolean,
             reviewMessage: boolean,
-            logSSE: boolean,
+            showThinkingPreview: boolean,
 
             permittedTools: string[],
             maxToolTurns: number
@@ -266,8 +263,6 @@ declare global {
             toolRetryLimit: number
 
             // UI
-            think: 0 | 1,
-            tools: 0 | 1,
             wakelock: 0 | 1,
             parseThinkTag: boolean
         }
@@ -290,7 +285,6 @@ declare global {
             db_pat: string,
 
             theme?: 'light' | 'dark';
-            allowHTMLTags: ('basic' | 'style' | 'script')[]
 
             blobCacheCapacity: number,
             subagentDepth: number,
@@ -299,7 +293,6 @@ declare global {
 
             nickname: string;
 
-            expandThinkBlock: 0 | 1,
             checkUpdate: 0 | 1,
 
             apiRetry: number
@@ -308,6 +301,22 @@ declare global {
 
         type LocalPreset = ModelConfig & SamplingConfig & PromptConfig & TitleModelConfig & MiscPreset & ManualOverridePreset & AgentFSPreset;
         type Preset = LocalPreset & GlobalPreset;
+
+        type LLMToolWriter = {
+            readonly o: import("unconscious").Reactive<ToolCall>
+            arg(delta: string): void;
+            args(value: Record<string, unknown>): void;
+        };
+
+        type LLMResponseWriter = {
+            reasoning(delta: string): Thinking;
+            text(delta: string): void;
+            image(url: string): void;
+            tool(id: string, name: string): LLMToolWriter;
+
+            // 内部函数, 协议处理器不应该用
+            end(notPrefill: boolean): void;
+        }
 
         type BillingLog = {
             request_id: string,
@@ -341,9 +350,15 @@ declare global {
 
         type ThinkPart = {
             type: "think";
-            think: Thinking & {
-                title?: string
-            };
+            think: Thinking;
+            message?: AssistantMessage;
+        }
+
+        type CollapsibleMarkdownPart = {
+            type: "cmd";
+            title: string;
+            text: string;
+            options: MarkdownRendererOptions;
         }
 
         type GalleryPart = {
@@ -354,18 +369,17 @@ declare global {
         type ToolPart = {
             type: "tool";
             delegated?: boolean;
-            tool: OpenAI.ToolCall;
-            message: AssistantMessage;
-            // index of message.tool_calls
+            tools: ToolCall[];
             idx: number;
+            message: AssistantMessage;
         }
 
         type ToolUIPart = {
             type: "tool_ui";
             name: string;
-            response: ToolResponse;
-            // indexOf messages[]
-            idx: number;
+            tool: ToolCall;
+            result: ToolResult;
+            message: Message;
         }
 
         type UsagePart = {
@@ -405,7 +419,7 @@ declare global {
             openKey: AssistantMessage;
         }
 
-        type ResponseContentPart = (OpenAI.TextPart | OpenAI.AudioPart | GalleryPart | ThinkPart | ToolPart | ToolUIPart | UsagePart | ErrorPart | BranchPart | HTMLPart | ProgressPart | ToolsHeaderPart | ToolGroupPart) & {
+        type ResponseContentPart = (OpenAI.TextPart | OpenAI.AudioPart | GalleryPart | ThinkPart | ToolPart | ToolUIPart | UsagePart | ErrorPart | BranchPart | HTMLPart | ProgressPart | ToolsHeaderPart | ToolGroupPart | CollapsibleMarkdownPart) & {
             key?: object;
         };
 
@@ -442,7 +456,7 @@ declare global {
              * @param request
              * @param context
              */
-            title?: (request: OpenAI.ToolCall, context?: ToolResponse & Payload) => string;
+            title?: (request: ToolCall, context?: ToolResult & Payload) => string;
 
             /**
              * 尝试修复工具调用参数并更新调用历史
@@ -455,7 +469,7 @@ declare global {
              * @param response 工具响应（任意对象），可以存入工具调用结果，以及renderer函数需要的数据
              * @param global_storage 全局状态存储
              */
-            script: (parameters: Record<string, any>, response: ToolResponse & Payload, global: Conversation, toolName: string, message: AssistantMessage) => any | Promise<any>;
+            script: (parameters: Record<string, any>, response: ToolResult & Payload, global: Conversation, toolName: string, message: AssistantMessage) => any | Promise<any>;
             /**
              * 撤销script造成的更改
              * reentrant=true 时建议指定 undo，除非*你真的知道你在做什么*
@@ -464,7 +478,7 @@ declare global {
              * @param context 和 script 中传入的 response 是同一个对象
              * @param global_storage 全局状态存储
              */
-            undo?: (context: ToolResponse & Payload, global: Conversation, toolCall: OpenAI.ToolCall) => void;
+            undo?: (context: ToolResult & Payload, global: Conversation, toolCall: ToolCall) => void;
 
             /**
              * UI渲染函数
@@ -472,7 +486,7 @@ declare global {
              * @param has_successor 是否不是最后一条消息，可以决定生成什么HTML
              * @param message 如果渲染器修改了消息（主要是那些 interactive=true 的）需要调用 markMessageDirty 函数
              */
-            renderer?: (context: ToolResponse & Payload, has_successor: boolean, toolCall: OpenAI.ToolCall, message: AssistantMessage) => JSX.Element;
+            renderer?: (context: ToolResult & Payload, has_successor: boolean, toolCall: ToolCall, message: AssistantMessage) => JSX.Element;
             /**
              * 工具生成时的流式渲染函数
              * @param inputBox 输入框
@@ -480,14 +494,16 @@ declare global {
             streamRenderer?: (inputBox: HTMLPreElement, message: AssistantMessage) => (json: string) => void;
             /**
              * 工具调用展开后的【参数】框的渲染函数
+             * 返回 false 时保留默认展示，响应更新后重试。
+             * 返回元素或字符串会替换参数框，直接修改 box 时可不返回值。两种方式均表示渲染完成。
              * 覆盖的话请注意不要漏掉了本来可以展示的参数。
              */
-            renderInput?: (context: ToolResponse & Payload, box: HTMLElement, toolCall: OpenAI.ToolCall, message: AssistantMessage) => HTMLElement | false;
+            renderInput?: (context: ToolResult & Payload, box: HTMLElement, toolCall: ToolCall, message: AssistantMessage) => HTMLElement | string | false | void;
             /**
              * 工具调用展开后的【返回值】框的渲染函数
              * 这个函数可能被调用多次，而且状态可能是不完整的，返回 false 默认处理
              */
-            renderOutput?: (context: ToolResponse & Payload, box: HTMLElement, toolIsRunning: boolean, toolCall: OpenAI.ToolCall, message: AssistantMessage) => HTMLElement | false;
+            renderOutput?: (context: ToolResult & Payload, box: HTMLElement, toolIsRunning: boolean, toolCall: ToolCall, message: AssistantMessage) => HTMLElement | false;
             /**
              * 判断是否需要重新生成HTML
              * 往keys里面填任何对象
@@ -497,7 +513,7 @@ declare global {
              * @param has_successor 是否不是最后一条消息
              * @param message 如果渲染器修改了消息（主要是那些 interactive=true 的）需要调用 markMessageDirty 函数
              */
-            keyFunc?: (keys: any[], context: ToolResponse & Payload, has_successor: boolean, message: AssistantMessage) => void;
+            keyFunc?: (keys: any[], context: ToolResult & Payload, has_successor: boolean, message: AssistantMessage) => void;
         }
 
         type FunctionTool<Payload> = OpenAI.FunctionToolJSON & FunctionToolImpl<Payload>;
@@ -524,7 +540,7 @@ declare global {
         }
 
         type AntiSlop = {
-            sample(chunk: OpenAI.TextChoice | OpenAI.ChatChoice, message: AssistantMessage): true | void;
+            sample(chunk: OpenAI.ChatChoice, message: AssistantMessage): true | void;
         }
 
         type MarkdownRendererOptions = {
@@ -533,6 +549,8 @@ declare global {
             noImage?: boolean,
             trusted?: boolean,
             external?: boolean,
+
+            DSL?: string,
 
             fs?: FileSystemInstance,
             base?: string,
@@ -732,7 +750,7 @@ declare global {
                 // 返回 void 表示继续后面的处理，添加内部的keys，否则直接以这些keys结束
                 keyFunc?(chunk: ResponseContentPart, keys: any[]): any[] | void;
 
-                onCompleted?(conversation: Conversation, messages: Message[], preset: Preset, result: BillingLog): void | Promise<void>;
+                onCompleted?(conversation: Conversation, preset: Preset, message: AssistantMessage, result: BillingLog, messages: Message[]): void | Promise<void>;
             }
 
             type MessageComposedCallback = (messages: Message[], output: OpenAI.Message[], body: Record<string, any>, is_prefill: boolean, conversation: Conversation) => void;
@@ -881,7 +899,10 @@ declare global {
              * @param {Message} parent 分支发生点
              * @param {number} index 选择第几个分支
              */
-            switchBranch(parent: Message, index: number);
+            switchBranch(parent: Message | undefined, index: number);
+
+            /** 获取直接后继，默认从当前路径终点查询 */
+            childrenOf(parent?: Message): Message[];
 
             /**
              * 获取对应消息的分支状态

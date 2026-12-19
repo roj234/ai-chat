@@ -201,12 +201,6 @@ export const fetchMessages = throttledPromise(async conversation => {
 		for (let message of messages) {
 			delete message.owner;
 			m.set(message.id, structuredClone(message));
-			const tr = message.tool_responses;
-			if (tr) {
-				while (tr.length < message.tool_calls.length) {
-					tr.push({});
-				}
-			}
 			message[M_CLEAN] = true;
 		}
 
@@ -214,7 +208,6 @@ export const fetchMessages = throttledPromise(async conversation => {
 		if (conversation.resumeParent) {
 			messages.push({
 				role: "assistant",
-				finish_reason: "error",
 				parent: conversation.resumeParent,
 				id: -1
 			});

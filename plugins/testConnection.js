@@ -18,7 +18,6 @@ const EMPTY_BMP = `Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAAATCwAAEwsAA
 // 你肯定不知道我怎么做出来的
 const EMPTY_MP4 = `AAAAHGZ0eXBpc29tAAACAGlzb21pc28ybXA0MQAAAB9tZGF03ABMYXZjNjEuMy4xMDAAAjBADgEYIAcAAAEybW9vdgAAASp0cmFrAAABIm1kaWEAAAAgbWRoZAAAAAAAAAAAAAAAAAAAH0AAAAQIVcQAAAAAAPptaW5mAAAA8nN0YmwAAAB+c3RzZAAAAAAAAAABAAAAbm1wNGEAAAAAAAAAAQAAAAAAAAAAAAEAEAAAAAAfQAAAAAAANmVzZHMAAAAAA4CAgCUAAQAEgICAF0AVAAAAAAAfQAAABZIFgICABRWIVuUABoCAgAECAAAAFGJ0cnQAAAAAAAAfQAAABZIAAAAgc3R0cwAAAAAAAAACAAAAAQAABAAAAAABAAAACAAAABxzdHNjAAAAAAAAAAEAAAABAAAAAgAAAAEAAAAcc3RzegAAAAAAAAAAAAAAAgAAABMAAAAEAAAAFHN0Y28AAAAAAAAAAQAAACQ=`;
 
-let streamFlag;
 let tokenUsage;
 let maxTokensId = 'max_tokens';
 
@@ -31,7 +30,7 @@ let maxTokensId = 'max_tokens';
  */
 const test = async (body, flag, err1) => {
 	body.model = config.model;
-	if (streamFlag) body.stream = true;
+	body.stream = true;
 	body[maxTokensId] ??= 16;
 
 	if (flag !== 2 && flag !== 4) {
@@ -49,10 +48,10 @@ const test = async (body, flag, err1) => {
 	}, (chunk, type) => {
 		if (type === '\0') completion = chunk;
 		else if (type == null) {
-			if (!completion) completion = {};
+			completion ??= {};
 
 			const {choices, ...rest} = chunk;
-			completion.choices = applyDelta(completion.choices, choices);
+			if (choices) completion.choices = applyDelta(completion.choices, choices);
 			Object.assign(completion, rest);
 		}
 
@@ -77,7 +76,9 @@ const test = async (body, flag, err1) => {
 		if (err1 && JSON.stringify(err).match(err1)) return true;
 	});
 
-	return flag === 4 ? p : p.catch(e => null);
+	return flag === 4 ? p : p.catch(e => {
+		showToast(prettyError(e), 'error');
+	});
 }
 
 const reason_switch_keys = [
@@ -139,13 +140,12 @@ async function checkModelCapability() {
 	}};
 	const isThinking = (json) => Object.keys(json).filter(key => json[key]).toString().includes("reason") || json.content.startsWith("<think>");
 
+	config.additionalBody ||= {};
 	const prevIn = tokenUsage.in;
 	let manualUsage = false;
 
-	let prevStream = streamFlag;
-	streamFlag = true;
-
 	let json = await test(hello(), 2);
+	if (!json) throw 'State Err';
 
 	if (prevIn === tokenUsage.in) {
 		config.additionalBody.stream_options = {
@@ -161,12 +161,10 @@ async function checkModelCapability() {
 		}
 	}
 
-	streamFlag = prevStream;
-
 	let reasoning = '支持';
 
-	const x = 352;
-	const y = 768;
+	const x = 3141;
+	const y = 5926;
 	const compute = `Compute ${x} * ${y} = ?`;
 
 	found2: {
@@ -219,6 +217,7 @@ async function checkModelCapability() {
 		config.reasoningEffortPath = '';
 		for (const [v, k] of reason_budget_keys) {
 			const body = {
+				max_tokens: 32,
 				messages: [{role: "user", content: compute}],
 				...v
 			}
@@ -251,7 +250,7 @@ async function checkModelCapability() {
 				let content = await test(body);
 				if (content && (content.startsWith(CHECK) || content.trim()[0] === ("\"") || content.endsWith("```"))) {
 					config.prefillPath = k;
-					return config.canPrefill = true;
+					return config.canPrefill = content.startsWith(CHECK) ? 'echo' : true;
 				}
 			} catch {}
 		}
@@ -435,7 +434,6 @@ async function checkModelCapability() {
 }
 
 export const testModel = () => new Promise((resolve, reject) => {
-	streamFlag = false;
 	const isLegacyCompletionMode = config.mode !== "chat";
 	const check = () => {
 		tokenUsage = {
@@ -480,13 +478,11 @@ export const testModel = () => new Promise((resolve, reject) => {
 		}).catch(err => {
 			console.error(err);
 			let title = "连接失败";
-			let disableRetry = streamFlag;
 			const httpStatus = err.status;
 			if (typeof httpStatus === 'number') {
 				err = err.message;
 				if (httpStatus === 402) {
 					title = "账户余额不足 (402)";
-					disableRetry = true;
 				} else {
 					title += ` (${httpStatus})`;
 				}
@@ -496,11 +492,8 @@ export const testModel = () => new Promise((resolve, reject) => {
 			openModal({
 				title: title,
 				message: <div dangerouslySetInnerHTML={highlightJsonLike(errstr)}/>,
-				confirmMessage: disableRetry ? undefined : "以流式兼容模式重试",
-				onConfirm: disableRetry ? undefined : () => {
-					streamFlag = true;
-					check();
-				},
+				confirmMessage: undefined,
+				onConfirm: undefined,
 				onCancel: reject
 			});
 		});

@@ -1,6 +1,20 @@
 import {bakeSchema} from "@roj234/msgpack";
 
-export const msgpack_schema_version = "16";
+export const msgpack_schema_version = "17";
+
+const tool_schema = [];
+tool_schema.push(
+	"id",
+	["type", null, ["function"]],
+	["function", ["name", "arguments"]],
+	["result",
+		[
+			"time", "content", "success", "duration",
+			["delegatedCalls", tool_schema],
+		],
+	],
+);
+
 export const msgpack_schema = [];
 msgpack_schema.push(
 	// generic
@@ -21,7 +35,7 @@ msgpack_schema.push(
 	"activatedModules", "tools", "grantedTools",
 	"bm_leaf",
 	"resumeParent", "resumeId",
-	"roleId",
+	"callback",
 	"contextUsage",
 
 	// FileSystem
@@ -82,19 +96,7 @@ msgpack_schema.push(
 			"data", "signature", "summary"
 		]
 	],
-	["tool_calls",
-		[
-			"id",
-			["type", null, ["function"]],
-			["function", ["name", "arguments"]]
-		]
-	],
-	["tool_responses",
-		[
-			"time", "content", "success", "duration",
-			["delegatedCalls", msgpack_schema],
-		]
-	],
+	["tool_calls",tool_schema],
 	"label",
 
 	// logs
