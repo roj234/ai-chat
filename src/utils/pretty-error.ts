@@ -22,7 +22,7 @@ export function prettyError(error: unknown): string {
 
 	const message = Error.prototype.toString.call(error);
 	const stack = error.stack;
-	if (typeof stack !== 'string' || !stack || stack === message) return message;
+	if (!stack || stack === message) return message;
 	// Firefox stacks start directly with a frame; V8 usually includes the message.
 	const body = stack.startsWith(message + '\n') || stack.startsWith(message + '\r\n')
 		? stack.slice(message.length).replace(/^\r?\n/, '') : stack;

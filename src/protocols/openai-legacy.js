@@ -70,7 +70,7 @@ export default function OpenAILegacy(assistantMessage, config, log, writer, hook
 			hooks.refresh();
 
 			log.request_id = id;
-			log.model = assistantMessage.model = model;
+			log.model = assistantMessage.model ||= model;
 
 			firstPacketTime = now();
 			if (resumable) {
@@ -256,4 +256,10 @@ export const extractOpenAIUsageMetrics = (json, log) => {
 	}
 
 	return tokens;
+};
+
+// Compact messages need no projection. Never put display-only parts on the wire.
+export const __legacy_projectContent = content => {
+	if (!Array.isArray(content) || !content.some(p => p.type === 'think' || p.type === 'tools')) return content;
+	return content.filter(p => p.type !== 'think' && p.type !== 'tools');
 };

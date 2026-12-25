@@ -57,6 +57,10 @@ export const attachAntiSlopPresets = (row, item) => {
 		{button}
 	</div>);
 };
+
+const LOCAL_DISTANCE = 32;
+const SEARCH_DISTANCE = [0, 0, 4, 8, 16, 24, 32];
+
 /**
  *
  * @param {number} topP
@@ -80,7 +84,12 @@ export const createAntiSlopSampler = (topP, minP, patterns, context, window = 10
 	const prob_pattern_indices = Array(prob_patterns.length).fill(0);
 	let constant_pattern_index = 0;
 
-	let retry_count = 0;
+	// 总重试次数，仅用于统计
+	let retries = 0;
+
+	// 连续拒绝检测
+	let localFailures = 0;
+	let newDistance = 0;
 
 	const toastMessage = $state();
 	let toast;
@@ -132,6 +141,8 @@ export const createAntiSlopSampler = (topP, minP, patterns, context, window = 10
 
 		// llama.cpp 有时不生成文本也返回概率，现在修了吗？
 		if (!chunk.delta?.content && !chunk.delta?.reasoning_content && !chunk.delta.reasoning) return;
+		// 不支持工具调用
+		if (message.tool_calls) return;
 
 		const contentArr = message.content.at(-1);
 		if (!contentArr) return;
@@ -183,7 +194,6 @@ export const createAntiSlopSampler = (topP, minP, patterns, context, window = 10
 				// 删除已经选中的这项
 				candidates: filteredCandidates.filter(c => c.token !== token)
 			});
-
 			constant_pattern.lastIndex = Math.max(constant_pattern_index, content.length - LOOKBEHIND); // 重置正则状态
 			let match = constant_pattern.exec(content);
 			if (!match) {
@@ -205,7 +215,12 @@ export const createAntiSlopSampler = (topP, minP, patterns, context, window = 10
 			}
 
 			if (match) {
-				const matchStartIdx = match.index;
+				let matchStartIdx = match.index;
+
+				// 多次失败时允许 DFS 搜索更早的分叉点。
+				matchStartIdx -= Math.ceil(Math.random() * SEARCH_DISTANCE[Math.min(localFailures, SEARCH_DISTANCE.length - 1)]);
+				newDistance = 0;
+				localFailures++;
 
 				let targetIdx = history.findIndex(item => item.start <= matchStartIdx && item.end > matchStartIdx);
 				history.length = targetIdx + 1;
@@ -224,8 +239,8 @@ export const createAntiSlopSampler = (topP, minP, patterns, context, window = 10
 						constant_pattern.lastIndex = matchStartIdx - match[0].length;
 						if (constant_pattern.exec(newPrefix)) continue;
 
-						++retry_count;
-						displayToast(`违反约束(第${retry_count}次重试): "${match[0]}" 位置 ${start}\n重选: "${token}" -> "${nextBest.token}" (概率: ${(nextBest.prob*100).toFixed(2)}%)`);
+						++retries;
+						displayToast(`违反约束(第${retries}次重试): "${match[0]}" 位置 ${start}\n重选: "${token}" -> "${nextBest.token}" (概率: ${(nextBest.prob*100).toFixed(2)}%)`);
 
 						constant_pattern_index = start;
 						prob_pattern_indices.fill(start);
@@ -260,7 +275,14 @@ export const createAntiSlopSampler = (topP, minP, patterns, context, window = 10
 					history.pop();
 				}
 
-				throw "错误：回退至滑动窗口起点仍无法避开非法模式。";
+				displayToast("错误：回退至滑动窗口起点仍无法避开非法模式。");
+				return;
+			}
+
+			newDistance += token.length;
+			if (newDistance >= LOCAL_DISTANCE) {
+				localFailures = 0;
+				newDistance = 0;
 			}
 		}
 

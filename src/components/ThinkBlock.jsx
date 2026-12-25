@@ -1,4 +1,4 @@
-import {$computed, $state, $update, unconscious} from "unconscious";
+import {$cleanup, $computed, $state, $update, unconscious} from "unconscious";
 import {createMarkdownWidget} from "../markdown/markdown.js";
 import {EditWidget} from "./EditWidget.jsx";
 import {config, STREAM_SIGNAL, updateMessageUI} from "../states.js";
@@ -102,13 +102,15 @@ export function ThinkBlock(props) {
  */
 export function CollapsedMarkdown(props) {
 	const {title, options = {}} = props;
+	const content = props.content;
 	const setup = () => {
-		dom.append(createMarkdownWidget(() => props.text, options));
+		dom.append(content ?? createMarkdownWidget(() => props.text, options));
 		dom.append(<CollapseButton/>);
 	}
 	const dom = <details className='think' onToggle.once={setup}>
-		<summary className="-h" title={title}>{title}</summary>
+		<summary className="-h" title={title}><span className="-status">{title}</span></summary>
 	</details>;
+	if (content) $cleanup(dom, () => content.remove());
 	return dom;
 }
 

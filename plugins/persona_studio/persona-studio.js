@@ -16,6 +16,7 @@ import {importConversationData, registerDataImportHandler} from "/src/data-excha
 import {
 	$cleanup,
 	$computed,
+	$derived,
 	$foreach,
 	$state,
 	$store,
@@ -938,7 +939,7 @@ MessageRoles["st|char"] = {
 		if (!char) {
 			chunks.push({
 				type: "error",
-				error: "不存在\n找不到 角色 "+self.content.name
+				title: "找不到角色 "+self.content.name
 			});
 			return;
 		}
@@ -951,36 +952,37 @@ MessageRoles["st|char"] = {
 			}
 		}
 
-		let head =  "## "+char.name;
-		if (char.creator) head += "\n作者：" + char.creator;
-
-		chunks.push({
-			key: head,
-			// text 就是 markdown
-			type: "text",
-			text: head
-		});
+		let head =  "<p><b style='font-size:24px'>"+char.name+" </b>";
+		if (char.creator) head += "<span>by " + char.creator+"</span>";
+		head += '</p>';
 
 		const creatorNotes = char.creatorNotes;
+		const NOTE_MAX_LENGTH = 1000;
 		if (creatorNotes) {
+			if (creatorNotes.length < NOTE_MAX_LENGTH) {
+				head += '\n\n'+creatorNotes;
+			}
+		}
+
+		chunks.push({
+			type: "md",
+			text: head,
+			show: true
+		});
+
+		if (creatorNotes?.length >= NOTE_MAX_LENGTH) {
 			chunks.push({
-				type: "think",
-				think: {
-					// 覆盖思考块的标题
-					title: "作者的话 ("+creatorNotes.length+"字符)",
-					// 这也是 markdown
-					content: creatorNotes
-				}
+				type: "md",
+				title: "作者的话 ("+creatorNotes.length+"字符)",
+				text: creatorNotes
 			});
 		}
 
-		const defaultSystemPrompt = makeStory(char, "\n\n<worldInfoBefore>", "\n\n<worldInfoAfter>", createSimpleMacroContext(char));
+		const defaultSystemPrompt = makeStory({...char, ...createSimpleMacroContext(char)}, "\n\n<worldInfoBefore>", "\n\n<worldInfoAfter>");
 		chunks.push({
-			type: "think",
-			think: {
-				title: "系统消息 (未应用预设) ("+defaultSystemPrompt.length+"字符)",
-				content: defaultSystemPrompt
-			}
+			type: "md",
+			title: "原始提示词 ("+defaultSystemPrompt.length+"字符)",
+			text: defaultSystemPrompt
 		});
 
 		// 这里需要存放名字来提供用户友好的错误提示吗？
@@ -994,22 +996,15 @@ MessageRoles["st|char"] = {
 				if (self.content.lorebookNames[i] !== "") {
 					chunks.push({
 						type: "error",
-						error: "不存在\n找不到世界书 "+self.content.lorebookNames?.[i]
+						title: "找不到世界书 "+self.content.lorebookNames?.[i]
 					});
 				}
 			} else {
 				const {name, pages} = lorebook;
 				chunks.push({
-					type: "html",
-					html: <details className="think">
-						<summary>
-							<span className="chevron ri-play-large-fill"></span>
-							世界书 ({name}) ({pages.length}项)
-						</summary>
-						<div className="lorebooks">
-							{pages.map(_LorebookPage)}
-						</div>
-					</details>
+					type: "md",
+					title: `世界书 (${name}) (${pages.length}项)`,
+					content: <div className="lorebooks">{pages.map(_LorebookPage)}</div>
 				});
 			}
 		}
@@ -1017,36 +1012,28 @@ MessageRoles["st|char"] = {
 		if (!preset && self.content.presetName) {
 			chunks.push({
 				type: "error",
-				error: "不存在\n找不到预设 "+self.content.presetName
+				title: "找不到预设 "+self.content.presetName
 			});
 		}
 
 		chunks.push({
+			type: "html",
 			// 必须写key=self才会调用下面的keyFunc
 			key: self,
 			id: "html1",
-
-			type: "html",
 			html: () => StoryConfigPanel(self)
 		});
 
+		const len = $derived(activatedLorebookItems.length);
 		chunks.push({
+			type: "html",
 			key: self,
 			id: "html2",
-
-			type: "html",
-			// 顶层元素不能为动态的，现在貌似会出问题
-			html: () => <div>
-				{() =>
-					activatedLorebookItems.length ? (<details className={"think"}>
-						<summary>
-							<span className="chevron ri-play-large-fill"></span>
-							目前激活 {() => activatedLorebookItems.length} 个世界书条目
-						</summary>
-						<ul>{$foreach(activatedLorebookItems, item => <li>{item}</li>)}</ul>
-					</details>) : undefined
-				}
-			</div>
+			html: () => $computed(() => unconscious(len) ? (<details className="think">
+					<summary className="-h"><span className="-status">已激活 {len} 个世界书条目</span></summary>
+					<ul>{$foreach(activatedLorebookItems, item => <li>{item}</li>)}</ul>
+				</details>) : undefined
+			)
 		});
 	},
 	keyFunc(chunk) {

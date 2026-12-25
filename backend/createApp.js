@@ -1,4 +1,5 @@
 import path from 'node:path';
+import fs from 'node:fs';
 
 import {App} from "./app.js";
 import {registerMessageRoutes} from "./routes/messages.js";
@@ -70,6 +71,7 @@ const registerPingHandler = (router, cap) => {
  */
 export async function createApp(dataPath, apiPath = "api", workspacePath) {
 	const workspace = path.resolve(workspacePath || dataPath+"/workspace");
+	fs.mkdirSync(workspace, { recursive: true });
 
 	/** @type {AiChatBackend.Router} */
 	const router = new App((ctx) => {

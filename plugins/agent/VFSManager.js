@@ -296,7 +296,8 @@ const createVCSDialog = (conv) => {
 	const refreshVCSChanges = () => {
 		$update(selectedOverlay);
 		queueMicrotask(() => {
-			changes.promise.then(() => $update(cwd));
+			const p = changes.promise;
+			 p ? p.then(() => $update(cwd)) : $update(cwd);
 		});
 		return true;
 	};

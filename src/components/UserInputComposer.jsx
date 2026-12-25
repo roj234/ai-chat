@@ -184,8 +184,9 @@ export const createUserInputComposer = (scroller) => {
 		</div>
 		<button className={"ri-arrow-down-line chip back"} style={"display:none"} ref={backToBottomBtn}
 				onClick={() => {
-					scroller.scrollTop = scroller.scrollHeight;
-				}} title={"返回底部"}/>
+					scroller.scrollTop = 1e9;
+					lastScrollDirectionIsUp.value = false;
+				}} title="返回底部" />
 		<PendingMessageList attachments={attachments} input={userInput} items={pendingMessages} />
 		<div className="query">
 			<h1 className={"drag"}>松开上传</h1>

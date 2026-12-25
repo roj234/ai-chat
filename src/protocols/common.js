@@ -21,13 +21,6 @@ export const extractReasoningTextFromDetails = details => {
 	return str.trim();
 };
 
-// Compact messages need no projection. Never put display-only parts on the wire.
-export const __legacy_projectContent = content => {
-	if (!Array.isArray(content) || !content.some(p => p.type === 'think' || p.type === 'tools')) return content;
-	const parts = content.filter(p => p.type !== 'think' && p.type !== 'tools');
-	return parts.every(p => p.type === 'text') ? parts.map(p => p.text).join('') : parts;
-};
-
 export const convertToParts = message => {
 	/** @type {(OpenAI.ContentPart | AiChat.OutputPart)[]} */
 	let parts = message.content;

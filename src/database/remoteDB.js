@@ -387,8 +387,9 @@ const doKvListSet = async (value, type, name) => {
 		kvsCache.set(cacheKey, value);
 		EVENT_BUS.post(['kvs', type, 'set'], name, rep(value.meta));
 	}, (e) => {
-		if (e === 'data integrity error') {
+		if (e === 'EPATCH') {
 			delete value[DIFF_SNAPSHOT];
+			return doKvListSet(value, type, name);
 		}
 		throw e;
 	});

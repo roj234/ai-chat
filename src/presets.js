@@ -36,16 +36,6 @@ onLoad(() => {
 const _modelEndpoint = $state();
 
 /**
- * @type {boolean}
- */
-export let isLlamaCppBackend, isMyLlamaCppBackend;
-
-export const setIsLlamaCppBackend = (b, b2) => {
-	isLlamaCppBackend = b;
-	isMyLlamaCppBackend = b2;
-};
-
-/**
  * @type {import("unconscious").ReactivePromise<AiChat.ApiModel[]>}
  */
 export const models = $asyncState((endpoint, signal) => {
@@ -271,4 +261,4 @@ export const markCombinedPresetDirty = (conv) => {
  * @param {AiChat.LocalPreset} settings
  * @return {string}
  */
-export const getProviderId = settings => settings.provider || new URL(resolveDBRelativeURL(settings.endpoint)).host;
+export const getProviderId = settings => settings.provider || (settings.endpoint ? new URL(resolveDBRelativeURL(settings.endpoint)).host : null);

@@ -1,40 +1,69 @@
-import {config} from "/src/states.js";
-import {$asyncState, $cleanup, $computed, $derived, $foreach, $state, $unwatch, $update, $watch} from "unconscious";
+import {config, EVENT_BUS} from "/src/states.js";
+import {$cleanup, $computed, $derived, $foreach, $state, $unwatch, $update, $watch, unconscious} from "unconscious";
 import {isLanAddress} from "/common/isLanAddress.js";
 import "./llamaCpp.css";
 import {prettyError} from "/src/utils/utils.js";
 import {jsonFetch} from "/common/fetch-utils.js";
 import {GLOBAL_SETTINGS} from "/src/settings.js";
 import {showToast} from "/src/components/Layer.js";
-import {isLlamaCppBackend, models, setIsLlamaCppBackend, updateModels} from "/src/presets.js";
+import {models, updateModels} from "/src/presets.js";
 import {resolveDBRelativeURL} from "/src/database.js";
 
-const _endpoint = $state({});
-const _stateChanging = $state("");
+/**
+ * @param {AiChat.LocalPreset} config
+ * @return {Promise<{is: null, error: null, url: string }>}
+ */
+const fetchState = async (config) => {
+	const url1 = config.endpoint;
+	const url2 = resolveDBRelativeURL(url1);
+	// remove v1 postfix
+	const url = url1[0] === '@' || isLanAddress(url2) ? url2.slice(0, url2.length - 2) : "";
+
+	const result = { is: null, error: null, url };
+
+	if (url) {
+		await jsonFetch(url+"props", { key: config.accessToken }).then(json => {
+			result.is = json.role;
+		}, (err) => { result.error = err; });
+	}
+
+	return result;
+}
+
+EVENT_BUS.on('makeRequestBody', async (conv, _, body, config) => {
+	const state = config.llamaState ??= await fetchState(config);
+	if (state.is) {
+		// AntiSlop
+		if (body.logprobs) {
+			delete body.logprobs;
+			delete body.top_logprobs;
+
+			// 在 llama.cpp 上TPS高得多，而且我本来就只需要采样器最后输出的可能候选
+			body.post_sampling_probs = true;
+			body.n_probs = 5;
+		}
+
+		body.return_progress = true;
+		body.timings_per_token = true;
+	}
+});
 
 /**
- * @type {import("unconscious").ReactivePromise<boolean>}
+ * @type {import("unconscious").ReactivePromise<{ error?: Error, is?: string, url?: string, loading?: boolean }>}
  */
-const isLLaMACppRouter = $asyncState(({url, token}) => {
-	setIsLlamaCppBackend(false, false);
-	if (!url) return false;
-	return jsonFetch(url+"props", { key: token }).then(json => {
-		setIsLlamaCppBackend(true, json.build_info.startsWith("bB"));
-		return json.role === "router";
-	});
-}, _endpoint);
+const routerState = $state();
 
-$watch([$derived(config.endpoint), $derived(config.accessToken)], () => {
-	const url = resolveDBRelativeURL(config.endpoint);
-	_endpoint.value = {
-		// remove v1 postfix
-		url: isLanAddress(url) ? url.slice(0, url.length - 2) : "",
-		token: config.accessToken
-	};
+EVENT_BUS.on('loaded', () => {
+	$watch([$derived(config.endpoint), $derived(config.accessToken)], () => {
+		routerState.value = { loading: true };
+		fetchState(unconscious(config)).then((opt) => {
+			routerState.value = opt;
+		})
+	});
 });
 
 const updateModelInfo = new IntersectionObserver((entries) => {
-	if (isLlamaCppBackend && entries.at(-1).isIntersecting) updateModels(true);
+	if (routerState.is && entries.at(-1).isIntersecting) updateModels(true);
 });
 
 const BUTTON_STYLES = {
@@ -42,13 +71,15 @@ const BUTTON_STYLES = {
 	'unloaded': 'primary'
 };
 
+const _stateChanging = $state("");
+
 GLOBAL_SETTINGS.push({
 	type: "element",
-	_tab: "model",
+	_tab: ["provider", "model"],
 	element: $computed(() => {
-		if (!isLLaMACppRouter.loading && isLLaMACppRouter.value && !isLLaMACppRouter.error) {
+		if (routerState.is) {
 			const div = <div className="filter-row">
-				<div className="filter-label">[llama] 模型路由管理</div>
+				<div className="filter-label">llama.cpp 模型管理</div>
 				<div className={"llama"}>
 					{$foreach(models, model => {
 						const status = model.status?.value;
@@ -60,9 +91,7 @@ GLOBAL_SETTINGS.push({
 							</div>
 							<button className={"btn "+(BUTTON_STYLES[status]??"ghost")}
 									disabled={() => _stateChanging.value || status === "loading"}
-									onClick={() => {
-										llamaModelManage(model);
-									}}
+									onClick={() => {llamaModelManage(model)}}
 							>{status === 'unloaded' ? '加载' : '卸载'}
 							</button>
 						</div>
@@ -73,12 +102,12 @@ GLOBAL_SETTINGS.push({
 			updateModelInfo.observe(div);
 			$cleanup(div, () => {updateModelInfo.unobserve(div);});
 			return div;
-		} else if (isLLaMACppRouter.error.startsWith?.("网络")) {
+		} else if (routerState.error?.startsWith?.("网络")) {
 			return <div>[llama]: 与 llama-server 检测接口 /props 的连接异常<br/>
 				<button className={"btn primary"} onClick={() => $update(_endpoint)}>重试</button>
 			</div>
 		}
-	}, [isLLaMACppRouter])
+	}, [routerState])
 });
 
 /**
@@ -92,13 +121,13 @@ const llamaModelManage = model => {
 
 	const targetState = action + "ed";
 
-	const models_ = models;
+	const modelList = models;
 
 	function listener() {
-		if (models_.loading) return;
+		if (modelList.loading) return;
 
-		if (models_.value.find(model => model.id === id && model.status.value === targetState)) {
-			$unwatch(models_, listener);
+		if (modelList.value.find(model => model.id === id && model.status.value === targetState)) {
+			$unwatch(modelList, listener);
 			_stateChanging.value = "";
 			return;
 		}
@@ -108,14 +137,14 @@ const llamaModelManage = model => {
 		}, 200);
 	}
 
-	return jsonFetch(_endpoint.url+"models/"+action, {
-		key: _endpoint.token,
+	return jsonFetch(routerState.url+"models/"+action, {
+		key: config.accessToken,
 		body: JSON.stringify({model: id})
 	}).then(json => {
 		if (!json.success) throw json;
 		_stateChanging.value = id;
 		updateModels(true);
-		$watch(models_, listener, false);
+		$watch(modelList, listener, false);
 	}).catch(e => {
 		showToast(prettyError(e), "error");
 	});

@@ -25,9 +25,7 @@ const getTask = id => asyncTasks.get(id);
 
 ## 快速参考
 
-> 虽然 new Function 需要 `unsafe-eval` 权限，但你可以写入文件并动态 import 绕过它，顺便还能实现缓存。
-
-> 还有，沙箱里有 `util.parseArg`，做CLI很方便
+> 沙箱里有 `util.parseArg`，做CLI很方便
 
 ```js
 import {

@@ -60,7 +60,12 @@ export function registerKVRoutes(batcher) {
 			const row = db.prepare(`SELECT meta ${updateBigBlob?",data":""} FROM kvs WHERE type = ? AND name = ?`).get(type, name);
 			if (!row) return { error: `${type} ${JSON.stringify(name)} not found` };
 
-			diff = patch(deserializeRow(row, decompressorKVS(type)), diff);
+			const data = deserializeRow(row, decompressorKVS(type));
+			try {
+				diff = patch(data, diff);
+			} catch {
+				return { error: 'EPATCH' }
+			}
 		}
 		if (typeof diff !== 'object') return { error: 'data must be object' };
 		if ("error" in diff) return { error: '"error" in data' };

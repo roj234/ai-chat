@@ -238,17 +238,11 @@ export const applyPreset = async ({prompts = [], regexps = []}, ctx, input, conv
 	return messages;
 };
 
-
-// dialogueExamples and chatHistory are specially handled in applyPreset().
 export const createSimpleMacroContext = char => ({
-	//...char,
+	...char,
 	char: char.char || char.name,
 	user: char.user || config.nickname || DEFAULT_USER_NAME,
 	personaDescription: char.personaDescription || config.st_userdesc,
-	description: char.description,
-	personality: char.personality,
-	scenario: char.scenario,
-	systemPrompt: char.systemPrompt,
 });
 
 export const DEFAULT_SYSTEM_PROMPT = `Write {{char}}'s next reply in a fictional chat between {{char}} and {{user}}.`;

@@ -1,100 +1,123 @@
+import {throwDOMException} from "./pure-utils.js";
+
 /**
  *
- * @param {Blob} blob
- * @return {Promise<[string, number]>}
+ * @param {Uint8Array} bom
+ * @return {[string, number]}
  */
-export const readBOM = async blob => {
-	const stream = blob.stream();
-	const reader = stream.getReader();
-	try {
-		let totalRead = 0;
-		const bom = new Uint8Array(4);
-
-		while (totalRead < 4) {
-			const { value, done } = await reader.read();
-			if (done) break; // 文件提前结束（不足4字节）
-
-			const remaining = 4 - totalRead;
-			const slice = value.slice(0, remaining);
-			bom.set(slice, totalRead);
-			totalRead += slice.length;
-		}
-
-		switch (bom[0] & 0xFF) {
-			case 0x00:
-				if ((bom[1] === 0x00) && (bom[2] === 0xFE) && (bom[3] === 0xFF)) {
-					return ["UTF-32BE", 4];
+const findBOM = bom => {
+	switch (bom[0] & 0xFF) {
+		case 0x00:
+			if ((bom[1] === 0x00) && (bom[2] === 0xFE) && (bom[3] === 0xFF)) {
+				return ["UTF-32BE", 4];
+			}
+		break;
+		case 0xFF:
+			if (bom[1] === 0xFE) {
+				if ((bom[2] === 0x00) && (bom[3] === 0x00)) {
+					return ["UTF-32LE", 4];
+				} else {
+					return ["UTF-16LE", 2];
 				}
-				break;
-			case 0xFF:
-				if (bom[1] === 0xFE) {
-					if ((bom[2] === 0x00) && (bom[3] === 0x00)) {
-						return ["UTF-32LE", 4];
-					} else {
-						return ["UTF-16LE", 2];
-					}
-				}
-				break;
-			case 0xEF:
-				if ((bom[1] === 0xBB) && (bom[2] === 0xBF)) {
-					return ["UTF-8", 3];
-				}
-				break;
-			case 0xFE:
-				if ((bom[1] === 0xFF)) {
-					return ["UTF-16BE", 2];
-				}
-				break;
-			case 0x84:
-				// ZWNBSP in GB18030
-				if (bom[1] === 0x31 && (bom[2] === 0x95) && (bom[3] === 0x33)) {
-					return ["GB18030", 4];
-				}
-			break;
-		}
-
-		return [,0];
-	} finally {
-		reader.releaseLock(); // 释放锁，其他读取器可复用
+			}
+		break;
+		case 0xEF:
+			if ((bom[1] === 0xBB) && (bom[2] === 0xBF)) {
+				return ["UTF-8", 3];
+			}
+		break;
+		case 0xFE:
+			if ((bom[1] === 0xFF)) {
+				return ["UTF-16BE", 2];
+			}
+		break;
+		case 0x84:
+			// ZWNBSP in GB18030
+			if (bom[1] === 0x31 && (bom[2] === 0x95) && (bom[3] === 0x33)) {
+				return ["GB18030", 4];
+			}
+		break;
 	}
+
+	return [];
 };
 
 /**
+ * 启发式判断是否为二进制数据。
  *
- * @param {Blob} blob
+ * @param {Uint8Array} bytes
+ * @returns {boolean}
+ */
+const isBinary = bytes => {
+	const length = Math.min(bytes.length, 8192);
+
+	let controls = 0;
+	for (let i = 0; i < length; i++) {
+		const c = bytes[i];
+
+		if (c === 0) return true;
+
+		if (c < 8 || (c > 13 && c < 32 && c !== 27) || c === 127) {
+			controls++;
+		}
+	}
+
+	return controls >= 4 && controls > length * 0.05;
+};
+
+const decoderOptions = { fatal: true, ignoreBOM: true };
+
+/**
+ * @param {Blob | Uint8Array} data
  * @param {string} charset
+ * @param {number} skip
  * @return {Promise<string>}
  */
-const tryDecode = async (blob, charset) => {
-	const stream = blob.stream().pipeThrough(new TextDecoderStream(charset, { fatal: true, ignoreBOM: true }));
-	const reader = stream.getReader();
+const decode = async (data, charset, skip = 0) => {
+	if (data instanceof Uint8Array)
+		return new TextDecoder(charset, decoderOptions).decode(data.subarray(skip));
 
+	if (skip) data = data.slice(skip);
+
+	const stream = data.stream().pipeThrough(new TextDecoderStream(charset, decoderOptions));
+
+	const reader = stream.getReader();
 	let result = '';
+
 	while (true) {
-		const { done, value } = await reader.read();
-		if (done) break;
+		const {done, value} = await reader.read();
+		if (done) return result;
 		result += value;
 	}
-
-	return result;
 };
+
 /**
- *
- * @param {Blob} blob
+ * @param {Blob | Uint8Array} data
  * @return {Promise<string>}
  */
-export const readAsString = async blob => {
-	const [charset, skip] = await readBOM(blob);
+export const readAsString = async data => {
+	if (data instanceof Blob && data.size < 1048576)
+		data = new Uint8Array(await data.arrayBuffer());
+
+	const head = data instanceof Uint8Array ? data : new Uint8Array(await data.slice(0, 8192).arrayBuffer());
+
+	const [charset, skip] = findBOM(head);
 
 	if (charset) {
 		try {
-			return await tryDecode(blob.slice(skip), charset);
+			return await decode(data, charset, skip);
 		} catch {}
 	}
 
-	try {
-		return await Promise.any([tryDecode(blob, 'UTF-8'), tryDecode(blob, 'GB18030')]);
-	} catch {
-		throw 'Cannot detect charset: binary file';
-	}
+	if (isBinary(head)) throwDOMException("Cannot read binary file as text", "DataError");
+
+	if (charset !== 'UTF-8') try {
+		return await decode(data, 'UTF-8');
+	} catch {}
+
+	if (charset !== 'GB18030') try {
+		return await decode(data, 'GB18030');
+	} catch {}
+
+	throwDOMException("Cannot detect text encoding", "EncodingError");
 };

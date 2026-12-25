@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 globalThis.IS_ANDROID_BUILD = false;
-const {default: Legacy} = await import('../src/protocols/openai-legacy.js');
+const {default: Legacy, __legacy_projectContent} = await import('../src/protocols/openai-legacy.js');
 const OpenAILegacy = Legacy;
 
-const {createResponseWriter, __legacy_projectContent} = await import('../src/protocols/common.js');
+const {createResponseWriter} = await import('../src/protocols/common.js');
 const {STREAM_SIGNAL} = await import('../src/states.js');
 
 function setup(text = '', config = {}) {
@@ -97,7 +97,7 @@ test('writer: stable Markdown signal, interleaved thinking and independent tool 
 	assert.equal(last.value, 0);
 	assert.deepEqual(m.content.map(p => p.type), ['text','tools','think','text']);
 	assert.equal(m.content.find(p => p.type === 'think').think.content,'CD');
-	assert.equal(__legacy_projectContent(m.content),'ABE');
+	assert.deepEqual(__legacy_projectContent(m.content), [ { type: 'text', text: 'AB' }, { type: 'text', text: 'E' } ]);
 	assert.deepEqual(m.tool_calls.map(t => t.function.arguments), ['{}','{"x":1}']);
 });
 

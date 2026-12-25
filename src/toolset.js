@@ -782,8 +782,7 @@ export const runTools = async (message,  conv, forceRerun, allowUnsafe, customRe
 			}
 		} catch (e) {
 			if (typeof e === 'string' && !e.startsWith('Error: ')) e = 'Error: '+e;
-			// FIXME 后端序列化回来的错误
-			if (e.__type === 'Error') e = e.message;
+			if (Object.hasOwn(e, 'message')) e = e.message;
 
 			console.error(e);
 			result ??= tc.result = { [TOOL_NAME]: name };

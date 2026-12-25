@@ -56,7 +56,6 @@
     --sidebar-backdrop: rgba(0,0,0,0.3);
     --error-text-color: #fca5a5;/*oklch(0.82 0.08 20)*/;
     --error-block-border: rgba(220,38,38,0.35);
-    --katex-error-color: oklch(0.65 0.22 25);
     --scrollbar-thumb: oklch(0.3 0.03 260);
     --scrollbar-thumb-hover: oklch(0.4 0.03 260);
     --scrollbar-thumb-active: oklch(0.5 0.03 260);
@@ -136,7 +135,6 @@
     --sidebar-backdrop: rgba(0,0,0,0.15);
     --error-text-color: oklch(0.42 0.12 20);
     --error-block-border: oklch(0.55 0.18 21 / 0.3);
-    --katex-error-color: oklch(0.5 0.2 25);
     --scrollbar-thumb: oklch(0.75 0.01 260);
     --scrollbar-thumb-hover: oklch(0.65 0.01 260);
     --scrollbar-thumb-active: oklch(0.55 0.01 260);
@@ -579,32 +577,32 @@ body._locked {
 .error-block {
     background: var(--error-bg);
     border: 1px solid var(--error-block-border);
-}
-
-.error-block {
+    color: var(--error-text-color);
     padding: var(--spacing-sm) var(--spacing-md);
     border-radius: var(--border-radius-md);
-    --title: 'Error ';
 
-    &:before {
-        content: var(--title);
-        color: var(--error); font-weight: 700;
+    & > .-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+
+        & > .-title {
+            color: var(--error);
+        }
     }
 }
 
 .error-text {
+    &:empty { display: none }
+
     margin-top: var(--spacing-sm);
     color: var(--error-text-color); white-space: pre-wrap; word-break: break-word;
 }
 
-.katex-error {
-    text-decoration: underline wavy var(--katex-error-color);
-    text-decoration-thickness: 1px;
-    text-underline-offset: 4px;
+merror {
+    text-decoration: underline wavy;
+    text-underline-offset: 2px;
     cursor: help;
-}
-.cjk_fallback {
-    font-family: 'PingFang SC', 'Microsoft YaHei', '楷体', serif;
 }
 
 /* 输入框 */
@@ -860,6 +858,10 @@ body._locked {
     }
 }
 
+.header:not(.closed) .bar > * {
+    color: var(--text-on-accent);
+}
+
 .bar {
     position: absolute;
     left: 0;
@@ -872,9 +874,6 @@ body._locked {
     height: var(--bar-height);
 
     background: linear-gradient(to bottom, black, rgba(0, 0, 0, 0.1));
-    & > * {
-        color: var(--text-on-accent);
-    }
 
     & > div {
         display: flex;

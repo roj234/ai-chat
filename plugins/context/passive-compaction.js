@@ -69,7 +69,7 @@ export const manualCompaction = async conv => {
 	}
 
 	if (finishReason === 'stop' && assistantMessage.content.trim().startsWith("# Task Handoff")) {
-		openModal({
+		await new Promise(resolve => openModal({
 			title: "如何处理历史？",
 			message: "【删除】过去的对话记录或【折叠】它们。",
 			confirmMessage: "删除",
@@ -83,6 +83,7 @@ export const manualCompaction = async conv => {
 ${assistantMessage.content}
 </system-remainder>`
 				});
+				resolve();
 			},
 			cancelMessage: "折叠",
 			onCancel() {
@@ -90,8 +91,9 @@ ${assistantMessage.content}
 					time: Date.now(),
 					content: assistantMessage.content,
 				});
+				resolve();
 			}
-		})
+		}));
 	} else {
 		assistantMessage.error ||= '总结失败: 格式非法';
 		bm.push(assistantMessage);

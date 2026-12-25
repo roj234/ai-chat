@@ -21,6 +21,7 @@ import {FSE_NotAllowed, FSE_NotFound, FSE_NotSupported, throwDOMException} from 
 import {injectMessages} from "/src/inject-message.js";
 import {escapeRegexp} from "@roj234/shared/strings";
 import {debugSymbol} from "@roj234/shared";
+import {toFsError} from "./fsExceptionToNodeJS.js";
 
 /**
  *
@@ -160,7 +161,7 @@ const ESM_CDN = 'https://esm.sh/';
 const rpcMethods = {
 	open: [ (args) => ({ path: args[0], writable: args[1] }), AS_IS ],
 	read: [ (args) => ({ path: args[0], noTruncate: true }), AS_IS ],
-	write: [ (args) => ({ path: args[0], content: args[1], overwrite: 'force' }) ],
+	write: [ (args) => ({ path: args[0], content: args[1], overwrite: args[2]?.overwrite ?? true }) ],
 	append: [ (args) => ({ path: args[0], content: args[1], newline: false }) ],
 	mkdir: [ (args) => ({ path: args[0], recursive: args[1] }) ],
 	delete: [ (args) => ({ path: args[0], ...args[1] }) ],
@@ -200,8 +201,7 @@ Within a session, modules and globalThis are shared.
 Top-level await, .cjs (module.exports only).
 MUST await async work. Use console.log for output.
 Globals: fs (async, all VFSs, workspace cwd), Buffer, process, crypto.subtle, CompressionStream, OffscreenCanvas, FontFace.
-Node shims: fs/promises, path, url, util. No require() or sync fs.
-unsafe-eval required for eval, WASM and remote imports.`,
+Node shims: fs/promises, path, url, util. No require() or sync fs.`,
 	parameters: {
 		type: "object",
 		properties: {
@@ -230,7 +230,7 @@ unsafe-eval required for eval, WASM and remote imports.`,
 				type: "array",
 				description: "Changing permissions resets the session.",
 				items: {
-					enum: ['unsafe-eval']
+					enum: ['remote-import', 'wasm']
 				}
 			},
 			timeout: {
@@ -264,7 +264,7 @@ unsafe-eval required for eval, WASM and remote imports.`,
 		return par.permissions?.length ? "secure" : null;
 	},
 
-	async script({code, scriptPath: path, env, argv, timeout = 30, permissions, persist = true, thread, raw }, response, conv) {
+	async script({code, scriptPath: path, env, argv, timeout = 30, permissions = [], persist = true, thread, raw }, response, conv) {
 		if (null == code) {
 			if (null == path) throw 'Neither scriptPath nor code is specified';
 			path = normalizePath(path).join('/');
@@ -297,8 +297,7 @@ unsafe-eval required for eval, WASM and remote imports.`,
 			for (const key in JS_HOST_MODULES) hostModules.set(key, {});
 
 			const handlers = { hostModules };
-			const realPermissions = ['fs', 'net'];
-			if (permissions?.includes('unsafe-eval')) realPermissions.push('eval');
+			const realPermissions = ['fs', 'net', 'eval', ...permissions];
 
 			worker = createSandbox(handlers,  realPermissions, { hostModules, name: "Aint-"+thread });
 			worker.handlers = handlers;
@@ -312,8 +311,9 @@ unsafe-eval required for eval, WASM and remote imports.`,
 			// 文件系统
 			handlers.rpc = async (method, args, transfer) => {
 				const [func, input, output] = rpcMethods[method];
+				const params = input(args);
 				try {
-					let result = await func(input(args), {}, conv);
+					let result = await func(params, {}, conv);
 					if (output) {
 						const array = args.find(x => x instanceof Uint8Array);
 						if (array) transfer.push(array.buffer);
@@ -322,7 +322,7 @@ unsafe-eval required for eval, WASM and remote imports.`,
 				} catch (e) {
 					if (typeof e === 'string')
 						throw new Error(e);
-					throw e;
+					throw toFsError(e, method, params);
 				}
 			};
 			isNewSession = true;
@@ -381,8 +381,8 @@ unsafe-eval required for eval, WASM and remote imports.`,
 
 				const url = ESM_CDN + path;
 
-				if (!permissions?.includes('unsafe-eval'))
-					throwDOMException("Need 'unsafe-eval' permission to use arbitrary npm packages (if it is)");
+				if (!permissions?.includes('remote-import'))
+					throwDOMException("Need 'remote-import' permission to use arbitrary npm packages (if it is)");
 
 				return `export * from ${JSON.stringify(url)};\nexport {default} from ${JSON.stringify(url)};`;
 			})

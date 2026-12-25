@@ -1,5 +1,17 @@
 
 .messageList {
+    & .-continue-btn {
+        margin-left: auto;
+        padding: 4px 12px;
+        white-space: nowrap;
+        color: inherit;
+        border: 1px solid var(--error-block-border);
+
+        &:hover {
+            background-color: var(--error);
+            color: var(--text-on-accent);
+        }
+    }
 
     > .-anchor:not([hidden]) {
         position: relative;

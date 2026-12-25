@@ -309,10 +309,10 @@ mtime: ${new Date(file.lastModified).toISOString()}`
 		 * @param {string} path
 		 * @param {string|Uint8Array} data
 		 * @param [_ctx]
-		 * @param {1} [_overwrite]
+		 * @param {boolean} [_overwrite]
 		 * @returns {Promise<void>}
 		 */
-		async write(path, data, _ctx, _overwrite) {
+		async write(path, data, _ctx, _overwrite = true) {
 			const [ parent, name, handle ] = await myResolveHandle(path, WRITE | CREATE | REQUIRE_FILE);
 
 			// 这是一个 hack，浏览器处理几MB的文件时可能会报错无法写，所以先删再写。至于为什么不无条件删除，hmm，为了沙箱恢复方便
@@ -324,7 +324,7 @@ mtime: ${new Date(file.lastModified).toISOString()}`
 				if (e.name !== 'NotSupportedError') throw e;
 			}
 
-			const fileHandle = await parent.getFileHandle(name, CREATE_OPT);
+			const fileHandle = await parent.getFileHandle(name, _overwrite ? CREATE_OPT : undefined);
 			const writable = await fileHandle.createWritable();
 			await writable.write(data);
 			await writable.close();
@@ -379,7 +379,7 @@ mtime: ${new Date(file.lastModified).toISOString()}`
 			if (offset) blob = blob.slice(offset);
 			return stream ? new Response(blob, { headers: { 'content-length': String(blob.size) } }) : blob;
 		},
-		writeRaw: ({path, content}) => fsCommonApi.write(path, content, null, 1).then(() => teh.del(path)),
+		writeRaw: ({path, content, overwrite}) => fsCommonApi.write(path, content, null, overwrite).then(() => teh.del(path)),
 		appendRaw: api.append,
 
 		vcs: async ({mode, path, limit, backup, branch: srcBranch, target, emptyOnly}) => {

@@ -45,7 +45,7 @@ description: 'Available npm packages and modules in RunJS sandbox. Including off
 
 ## External
 
-Import arbitrary npm packages, needs `unsafe-eval` permission.
+Import arbitrary npm packages, needs `remote-import` permission.
 ```js
 import z from "zod@3";
 import "lodash/merge";

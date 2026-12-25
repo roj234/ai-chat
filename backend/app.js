@@ -205,8 +205,8 @@ export class App {
 				try {
 					const isProbablyFileSystemError = err.syscall != null;
 					const code = isProbablyFileSystemError ? 400 : 500;
-					if ((req.headers.accept || '') .includes('application/json')) {
-						ctx.send(err.status || code, { error: isProbablyFileSystemError ? { ...err, message: msg, __type: 'Error' } : msg });
+					if ((req.headers.accept || '').includes('application/json')) {
+						ctx.send(err.status || code, isProbablyFileSystemError ? { error: { message: msg } , props: { ...err } } : { error: msg });
 					} else {
 						res.writeHead(err.status || code, { 'Content-Type': 'text/plain;charset=utf-8', ...err.headers });
 						res.end(msg);

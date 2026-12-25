@@ -2,8 +2,7 @@ import fsp from 'node:fs/promises';
 import fs, {createWriteStream} from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
-import {readBOM} from "/common/chardet.js";
-import iconv from "@roj234/uconv";
+import {readAsString} from "/common/chardet.js";
 import {getToolchainPrompt, updateBash} from "./fs/checkToolchain.js";
 import {createTextFileEditHelper, GREP_MAX_COLUMNS, parseReadFooter} from "/common/fs-common.js";
 import {ACL} from "/common/ACL.js";
@@ -13,6 +12,7 @@ import {LRUCache} from "@roj234/lru-cache";
 import {compileGlobPattern, emptyAsyncGenerator, generateGlobCode} from "/common/fs-glob.js";
 import {Transform, Writable} from 'node:stream';
 import {pathFilter} from './fs/paths.js';
+import {decodeCommandOutput} from './fs/command-output.js';
 // noinspection ES6UnusedImports
 import {mpscScheduler, sleep} from "/common/pure-utils.js";
 import {getContentType} from "@roj234/ie/utils/mimeTypes.js";
@@ -41,115 +41,6 @@ async function pathFilterWithIgnore(ctx, relPath, isDir) {
 	if (acl.denyList(processedRelPath, isDir)) throw new HttpError(403, 'This path is readonly');
 
 	return targetPath;
-}
-
-/**
- * 尝试用指定编码解码 Blob，失败时抛出异常。
- * 通过检查替换字符 (U+FFFD) 比例来判断二进制/乱码。
- */
-function tryDecode(buffer, charset) {
-	const text = iconv.decode(buffer, charset);
-
-	let unprintable = 0;
-	for (let i = 0; i < Math.min(text.length, 10240); i++) {
-		const char = text.charCodeAt(i);
-		if (char === 65533 || (char < 32 && char !== 9 && char !== 10 && char !== 13)) {
-			unprintable++;
-			if (unprintable > 10 && unprintable / (i+1) > 0.05)
-				return null;
-		}
-	}
-	return {text,unprintable};
-}
-
-function guessCharset(buffer, candidates = ["UTF-8", "GBK"]) {
-	let bestResult;
-	for (const charset of candidates) {
-		const result = tryDecode(buffer, charset);
-		if (result) {
-			let err = result.unprintable;
-			if (!err) return result.text;
-			if (!bestResult || err < bestResult.unprintable) bestResult = result;
-		}
-	}
-
-	if (!bestResult) throw 'Cannot detect charset: binary file';
-	return bestResult.text;
-}
-
-async function readAsString(buffer) {
-	const blob = new Blob([buffer]);
-	const [charset, skip] = await readBOM(blob);
-
-	if (charset) return tryDecode(buffer, charset)?.text;
-	return guessCharset(buffer);
-}
-
-/**
- * 将 Linux 文件模式（整数，如 0o100644）转换为字符串表示，如 "-rw-r--r--"
- * @param {number} mode - 包含文件类型和权限的完整模式 (st_mode)
- * @returns {string} 长度为 10 的权限字符串
- */
-function modeToString(mode) {
-	// 文件类型掩码及常量
-	const S_IFMT   = 0o170000;
-	const S_IFSOCK = 0o140000;
-	const S_IFLNK  = 0o120000;
-	const S_IFREG  = 0o100000;
-	const S_IFBLK  = 0o060000;
-	const S_IFDIR  = 0o040000;
-	const S_IFCHR  = 0o020000;
-	const S_IFIFO  = 0o010000;
-
-	// 确定文件类型字符
-	const typeMask = mode & S_IFMT;
-	let typeChar;
-	switch (typeMask) {
-		case S_IFREG:  typeChar = '-'; break;
-		case S_IFDIR:  typeChar = 'd'; break;
-		case S_IFLNK:  typeChar = 'l'; break;
-		case S_IFCHR:  typeChar = 'c'; break;
-		case S_IFBLK:  typeChar = 'b'; break;
-		case S_IFIFO:  typeChar = 'p'; break;
-		case S_IFSOCK: typeChar = 's'; break;
-		default:       typeChar = '?'; break;
-	}
-
-	// 提取各权限组 (0-7)
-	const user  = (mode >> 6) & 7;
-	const group = (mode >> 3) & 7;
-	const other = mode & 7;
-
-	// 特殊权限位
-	const setuid = (mode & 0o4000) !== 0;
-	const setgid = (mode & 0o2000) !== 0;
-	const sticky = (mode & 0o1000) !== 0;
-
-	/**
-	 * 将权限位转为 rwx 字符串，处理特殊位显示
-	 * @param {number} perm - 权限位 (0-7)
-	 * @param {boolean} hasSpecial - 是否设置了特殊位
-	 * @param {string} specialChar - 特殊位字符 ('s' 或 't')
-	 * @returns {string} 长度为 3 的权限字符串
-	 */
-	function permChars(perm, hasSpecial, specialChar) {
-		const r = (perm & 4) ? 'r' : '-';
-		const w = (perm & 2) ? 'w' : '-';
-		let x;
-		if (hasSpecial) {
-			// 有执行权限 -> 小写，否则 -> 大写
-			x = (perm & 1) ? specialChar : specialChar.toUpperCase();
-		} else {
-			x = (perm & 1) ? 'x' : '-';
-		}
-		return r + w + x;
-	}
-
-	const userStr  = permChars(user, setuid, 's');
-	const groupStr = permChars(group, setgid, 's');
-	const otherStr = permChars(other, sticky, 't');
-
-	return typeChar + userStr + groupStr + otherStr;
 }
 
 // ---------- 路由注册 ----------
@@ -521,7 +412,7 @@ export async function registerFsRoutes(router, allowExec, dataPath) {
 		const stats = await fsp.stat(pathFilter(filePath, ctx));
 		const type = stats.isDirectory() ? "dir" : "file";
 		ctx.send(200, json ? {...stats, type} : `type: ${type}
-mode: ${modeToString(stats.mode)}
+mode: 0o${stats.mode.toString(8)}
 size: ${stats.size}
 atime: ${new Date(stats.atimeMs).toISOString()}
 mtime: ${new Date(stats.mtimeMs).toISOString()}
@@ -579,7 +470,7 @@ nlink: ${stats.nlink}`);
 	const OUTPUT_LIMIT = 20000;
 	const HALF = Math.floor(OUTPUT_LIMIT / 2);
 
-	/** @type {Map<number, {child: import('node:child_process').ChildProcess, logFile: string, cwd: string, timer: ReturnType<typeof setTimeout>, message?: string, killing?: boolean}>} */
+	/** @type {Map<number, {child: import('node:child_process').ChildProcess, logFile: string, charset: string, cwd: string, timer: ReturnType<typeof setTimeout>, message?: string, killing?: boolean}>} */
 	const processes = new Map();
 
 	globalThis.AiChatAPI.addShutdownHook(() => Promise.all([...processes.values()].map(info => killProcess(info.child, 0))));
@@ -647,7 +538,7 @@ nlink: ${stats.nlink}`);
 	 * @param {object}   options   - { cwd, timeout(ms), shell(boolean|string), }
 	 * @returns {AiChat.Cancellable<{code: number, text: string}>}
 	 */
-	function executeCommand(command, args, { cwd, timeout, shell = false, dir = '.', inline, background, env, kill, stdin = true }) {
+	function executeCommand(command, args, { cwd, timeout, shell = false, dir = '.', inline, background, charset = 'auto', env, kill, stdin = true }) {
 		const child = spawn(command, args, {
 			cwd,
 			stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
@@ -703,13 +594,7 @@ nlink: ${stats.nlink}`);
 		child.stdout.on('data', onData);
 		child.stderr.on('data', onData);
 
-		const decode = (buf) => {
-			try {
-				return guessCharset(buf);
-			} catch {
-				return buf.toString();
-			}
-		};
+		const decode = buf => decodeCommandOutput(buf, charset);
 		const getLog = () => {
 			if (!file) return decode(tail);
 
@@ -757,7 +642,7 @@ nlink: ${stats.nlink}`);
 		}, Math.min(background ? 100 : timeout, 275000));
 
 		if (!inline && child.pid != null)
-			processes.set(child.pid, { child, logFile: dir+logName, cwd, timer });
+			processes.set(child.pid, { child, logFile: dir+logName, charset, cwd, timer });
 
 		console.log("[进程] 已启动", child.pid, command, args);
 
@@ -938,7 +823,7 @@ logPath: ${logFile}`
 		let defaultShell = 'bash';
 		const getEnv = async () => {
 			const prompt = await getToolchainPrompt();
-			defaultShell = prompt.startsWith("os: Windows") ? prompt.includes("bash: No") ? 'powershell' : "bashemu" : 'bash';
+			defaultShell = prompt.startsWith("win") ? !prompt.includes("bash") ? 'powershell' : "bashemu" : 'bash';
 			return prompt;
 		};
 
@@ -958,7 +843,7 @@ logPath: ${logFile}`
 
 			if (!info) return sendText(ctx.res, `Error: process died or not started by agent.`);
 
-			const { child, logFile } = info;
+			const { child, logFile, charset } = info;
 			// 在写入前监听，避免漏掉进程的即时回复。
 			const chunks = [];
 			let bytes = 0;
@@ -984,13 +869,7 @@ logPath: ${logFile}`
 			const status = eof ? 'Stdin closed' : 'Successfully written';
 			if (!bytes) return sendText(ctx.res, `${status}, read ${logFile} for new output.`);
 
-			const buffer = Buffer.concat(chunks);
-			let output;
-			try {
-				output = guessCharset(buffer);
-			} catch {
-				output = buffer.toString();
-			}
+			let output = decodeCommandOutput(Buffer.concat(chunks), charset);
 			if (bytes > OUTPUT_LIMIT) output += `\n[Output truncated, read ${logFile} for full output.]`;
 			sendText(ctx.res, `${status}\n${output}`);
 		});
@@ -1001,7 +880,7 @@ logPath: ${logFile}`
 			const {
 				program, arguments: args, cwd = '',
 				timeout = FS_COMMAND_TIMEOUT, background = false,
-				charset = 'utf8',
+				charset = 'auto',
 				env
 			} = await ctx.readAsObject();
 
@@ -1033,7 +912,7 @@ logPath: ${logFile}`
 			let {
 				command, cwd = '', shell = defaultShell,
 				timeout = FS_COMMAND_TIMEOUT, background = false,
-				charset = 'utf8',
+				charset = 'auto',
 				env
 			} = await ctx.readAsObject();
 			let args = [];

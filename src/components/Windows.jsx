@@ -3,6 +3,7 @@ import "./Windows.css";
 import {$computed, $foreach, $state, $update, $watchWithCleanup, appendChild, AS_IS} from 'unconscious';
 import {auxSmallScreen, EVENT_BUS} from "../states.js";
 import {closeMenu, openMenu} from "./Layer.js";
+import {ONCE_EVENT} from "@roj234/shared";
 
 /**
  * @typedef {Object} WindowState
@@ -213,6 +214,9 @@ export const openWindow = ({
 
 	const startDrag = (e) => {
 		closeMenu();
+		let captureTarget = e.target;
+		if (!root.contains(captureTarget)) captureTarget = root;
+		captureTarget.setPointerCapture(e.pointerId);
 
 		const classList = root.classList;
 		if (classList.contains(MAXIMIZED)) {
@@ -238,17 +242,20 @@ export const openWindow = ({
 			root.style.left = nx + 'px';
 			root.style.top = ny + 'px';
 		};
-		const onUp = () => {
-			document.removeEventListener('pointermove', onMove);
-			document.removeEventListener('pointerup', onUp);
+		const onUp = (e) => {
+			captureTarget.removeEventListener('pointermove', onMove);
 			classList.remove(DRAGGING);
+			captureTarget.releasePointerCapture(e.pointerId);
 		};
-		document.addEventListener('pointermove', onMove);
-		document.addEventListener('pointerup', onUp);
+		captureTarget.addEventListener('pointermove', onMove);
+		captureTarget.addEventListener('pointerup', onUp, ONCE_EVENT);
 		e.preventDefault();
 	};
 
 	const startResize = (e) => {
+		let captureTarget = e.target;
+		if (!root.contains(captureTarget)) captureTarget = root;
+		captureTarget.setPointerCapture(e.pointerId);
 		const baseW = root.offsetWidth;
 		const baseH = root.offsetHeight;
 		const startX = e.clientX, startY = e.clientY;
@@ -261,13 +268,13 @@ export const openWindow = ({
 			root.style.width = nw + 'px';
 			root.style.height = nh + 'px';
 		};
-		const onUp = () => {
-			document.removeEventListener('pointermove', onMove);
-			document.removeEventListener('pointerup', onUp);
+		const onUp = (e) => {
+			captureTarget.removeEventListener('pointermove', onMove);
 			root.classList.remove(RESIZING);
+			captureTarget.releasePointerCapture(e.pointerId);
 		};
-		document.addEventListener('pointermove', onMove);
-		document.addEventListener('pointerup', onUp);
+		captureTarget.addEventListener('pointermove', onMove);
+		captureTarget.addEventListener('pointerup', onUp, ONCE_EVENT);
 		e.preventDefault(); // 防止触发 selection 行为
 	};
 

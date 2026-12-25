@@ -39,9 +39,15 @@ export const errorBlock = (error, title) => {
 		if (safeHtml) error = highlightJsonLike(error);
 	}
 
-	const pre = <pre className="error-text" ></pre>;
+	const pre = <pre className="error-text" />;
 	pre[safeHtml?"innerHTML":"textContent"] = error;
-	return <div className="error-block" style={title && "--title:" + JSON.stringify(title)}>{pre}</div>;
+	return <div className="error-block">
+		<div className="-head">
+			<i className="ri-error-warning-line" aria-hidden />
+			{title && <b className="-title">{title}</b>}
+		</div>
+		{pre}
+	</div>;
 };
 
 export const onReuse_Callback = debugSymbol("onReuse");
@@ -169,7 +175,7 @@ export const deleteWithDrawback = (message, confirm, cancel, isKeyboard) => {
  */
 export const getTextContent = m => {
 	const content = unconscious(m.content);
-	return Array.isArray(content) ? content.filter(e => e.type === "text").map(e => e.text).join("\n\n") :  typeof content === "string" ? content : null;
+	return Array.isArray(content) ? content.filter(e => e.type === "text" || (e.type === 'md' && e.show)).map(e => e.text).join("\n\n") :  typeof content === "string" ? content : null;
 };
 
 /**

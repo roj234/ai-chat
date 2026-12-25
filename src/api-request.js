@@ -1,5 +1,5 @@
 // API request
-import {cloneNamed, getTextContent, prettyError, scrollMessagesToBottom} from "./utils/utils.js";
+import {cloneNamed, getTextContent, prettyError} from "./utils/utils.js";
 import {setWakeLock} from "./utils/wakeLock.js";
 import {
 	abortCompletion,
@@ -9,7 +9,6 @@ import {
 	finishReasonOf,
 	inputText,
 	isAssistantMessage,
-	lastScrollDirectionIsUp,
 	LOCKED,
 	LOG_CACHE,
 	MessageRoles,
@@ -54,14 +53,15 @@ import {jsonFetch, ORIGINAL_ERROR, sseFetch} from "/common/fetch-utils.js";
 import {DI_messageContainer} from "./hooks.js";
 import {encodeObjects, objectIdentityHash} from "./utils/serialization.js";
 import {SHA256} from "unconscious/common/SHA256.js";
-import OpenAILegacy, {DS_TITLE, extractOpenAIUsageMetrics} from "./protocols/openai-legacy.js";
+import OpenAILegacy, {__legacy_projectContent, DS_TITLE, extractOpenAIUsageMetrics} from "./protocols/openai-legacy.js";
 import {SP_CONNECT, SP_RETRY} from "./components/StatusPill_state.js";
-import {isLlamaCppBackend, PRESET_KVS_ID, resolvePreset} from "./presets.js";
+import {PRESET_KVS_ID, resolvePreset} from "./presets.js";
 import {expandFolds} from "./utils/BranchManager.js";
 import {lockConversation, unlockConversation} from "./conversation-lock.js";
 import {abortable, PROMISE_CATCH, randomUUID, sleep, throwDOMException} from "/common/pure-utils.js";
 import {resolvePlaceholder} from "./utils/placeholder.js";
-import {__legacy_projectContent, createResponseWriter} from "./protocols/common.js";
+import {createResponseWriter} from "./protocols/common.js";
+import {isRetryableState} from "./components/message-error.js";
 
 /**
  * @param {boolean} [loop]
@@ -102,11 +102,6 @@ export const submitUserChatMessage = async (loop, conv, passive) => {
 
 const RETRY_COUNT = debugSymbol("RetryCount");
 
-
-/**
- * @return {number}
- */
-const distanceToBottom = () => DI_messageContainer.scrollHeight - DI_messageContainer.clientHeight - DI_messageContainer.scrollTop;
 
 /**
  * 通用通知模块
@@ -203,6 +198,11 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 		const convCombined = await resolvePreset(conversation);
 		if (cfg) cfg = { ...convCombined, ...cfg };
 		else cfg = convCombined;
+
+		if (!cfg.endpoint || null == cfg.accessToken) {
+			showToast('请在设置中配置端点和密钥', 'error');
+			return 'interrupt';
+		}
 
 		await EVENT_BUS.post(['loopReq'], conversation);
 
@@ -599,8 +599,6 @@ const setMessageCacheState = (conversation, messages, hashes, state) => {
 };
 
 const ALLOW_RESUME = "network error";
-const RETRYABLE_4XX = new Set([408, 425, 429]);
-const isRetryable = status => status >= 500 ? status !== 501 : RETRYABLE_4XX.has(status);
 
 /**
  *
@@ -692,9 +690,6 @@ async function sendCompletionRequest(
 
 	if (context.isDisplaying()) {
 		$update(updateMessageUI);
-		if (refreshLastMessage && distanceToBottom() < 30 && !unconscious(lastScrollDirectionIsUp)) {
-			scrollMessagesToBottom();
-		}
 	}
 
 	if (error) {
@@ -817,7 +812,7 @@ async function sendCompletionRequest(
 
 				let retryable;
 				if (err.status) {
-					retryable = isRetryable(err.status);
+					retryable = isRetryableState(err.status);
 				} else {
 					retryable = err.name === 'stream_error' || !isContentfulMessage(assistantMessage);
 				}
@@ -1206,28 +1201,17 @@ async function buildCompletionPayload(
 
 	block:
 	if (config.antiSlop) {
-		if (!context.retry) {showToast("这个调用不支持AntiSlop采样"); break block;}
+		if (!context.retry) {showToast("本次调用不支持AntiSlop"); break block;}
 
-		// 在 llama.cpp 上TPS高得多，而且我本来就只需要采样器最后输出的可能候选
-		if (isLlamaCppBackend) {
-			body.post_sampling_probs = true;
-			body.n_probs = 5;
-		} else {
-			if (!canPrefill) throw "模型必须支持预填充和 lobprobs 以使用反语法约束采样";
-			body.logprobs = true;
-			// 不支持的其实也能回滚吧，先不管了
-			body.top_logprobs = 5;
-		}
+		if (!canPrefill) throw "模型必须支持预填充和 lobprobs 以使用反语法约束采样";
+		body.logprobs = true;
+		// 不支持的其实也能回滚吧，先不管了
+		body.top_logprobs = 5;
 
 		context.antiSlop ??= createAntiSlopSampler(body.top_p ?? 1, body.min_p ?? 0, config.antiSlop, context);
 	}
 
-	if (isLlamaCppBackend) {
-		body.return_progress = true;
-		body.timings_per_token = true;
-	}
-
-	await EVENT_BUS.post(['makeRequestBody'], conversation, body);
+	await EVENT_BUS.post(['makeRequestBody'], conversation, body, config);
 
 	const replacer = new Map;
 	if (useRefs) await encodeObjects(json_messages, replacer);

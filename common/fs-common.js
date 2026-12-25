@@ -489,7 +489,7 @@ totalLines: ${lines.length + delta} (${delta >= 0 ? '+': ''}${delta})`;
 				break ok;
 			}
 
-			throw 'File already exists.';
+			throw new DOMException("File already exists.", "PathExistsError");
 		}
 		await fs.write(absPath, content, ctx, 1);
 

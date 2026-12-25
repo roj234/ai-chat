@@ -26,6 +26,7 @@ import {
 	EditableMessageRoles,
 	EVENT_BUS,
 	finishReasonOf,
+	lastScrollDirectionIsUp,
 	LOG_CACHE,
 	MessageCopyHandler,
 	MessageRoles,
@@ -46,10 +47,10 @@ import {
 	getRandomString,
 	getTextContent,
 	onReuse_Callback,
-	prettyError,
 	ReuseDelegator
 } from "../utils/utils.js";
 import {callCreateAudioPlayer, callPreviewImage} from "../utils/preview-bridge.js";
+import {describeMessageError, ERROR_ACTION_RETRY} from "./message-error.js";
 import "./MessageList.css";
 import "./TimelineDivider.css";
 import {
@@ -130,13 +131,16 @@ const chunkRenderer = m => {
 	return $foreach(m.content, (item) => {
 		switch (item.type) {
 			default: {
-				let {error, title} = item;
-				if (!error) return errorBlock(item, "不支持渲染");
-				if (typeof error !== "string") error = prettyError(error);
-				if (title) return errorBlock(error, title);
+				if (item.type !== 'error') return errorBlock(item, "未知的消息块");
 
-				const index = error.indexOf('\n');
-				return errorBlock(error.slice(index+1), error.substring(0, index));
+				const {title, detail = '', action} = item;
+				const block = errorBlock(detail, title);
+				if (action) block.firstElementChild.append(
+					<button className="btn -continue-btn"
+							onClick.once={() => submitUserChatMessage(true, null, true)}
+					>{action === ERROR_ACTION_RETRY ? '重试' : '继续'}</button>
+				);
+				return block;
 			}
 			case "html":
 				let element = item.html;
@@ -296,8 +300,8 @@ const chunkRenderer = m => {
 				return <div className="gallery">{item.images.map(part => <BlobImage src={part.image_url.url} />)}</div>;
 			case "think":
 				return <ThinkBlock {...item} edit={isEditing(m.key)}/>;
-			case "cmd":
-				return <CollapsedMarkdown {...item} />;
+			case "md":
+				return item.show ? createMarkdownWidget(() => item.text, item.options ?? {}) : <CollapsedMarkdown {...item} />;
 			case "tool":
 				return isEditing(item.message) ? <ToolCallEditor {...item} /> : <ToolCallCard {...item} />;
 			case "tool_ui":
@@ -426,7 +430,7 @@ const collectToolChunks = (tools, chunks, message, j = 0, end = tools.length) =>
  * @param {AiChat.Message[]} messages
  */
 const chunkGather = (message, chunks, index, messages) => {
-	let {think, content, partial, error} = message;
+	const {think, content} = message;
 
 	if (think) chunks.push({ type: "think", think, message });
 
@@ -438,33 +442,18 @@ const chunkGather = (message, chunks, index, messages) => {
 		if (typeof content !== 'string' && !EditableMessageRoles.has(role)) {
 			chunks.push({
 				type: "error",
-				title: "不支持的角色",
-				error: message
+				title: "未知的消息类型",
+				detail: message
 			});
 		} else {
 			defaultRenderContent(message, chunks, content);
 		}
 	}
 
-	if (!error) {
-		if (partial === 'interrupt') error = "你中断了生成";
-		if (partial === 'length') error = "达到最大输出长度";
-	} else {
-		switch (error.name) {
-			case 'disconnect': error = '网络波动，试试点输入框的【继续】'; break;
-			case 'refusal': error = ('输出被内容审核拒绝\n'+error.message).trim(); break;
-			case 'early_stop': error = 'API错误\n连接正常结束前被服务端断开'; break;
-			case 'network_error': error = `API错误 (${error.status})\n`+error.message; break;
-			case 'stream_error': error = `SSE流错误\n`+error.message; break;
-			case 'prompt_error': error = `系统提示词构造失败\n`+error.message; break;
-			case 'context_limit': error = `上下文已满\n`+error.usage+'/'+error.limit; break;
-			case 'turn_limit': error = `达到最大轮数限制\n`+error.limit; break;
-			case 'illegal_tool_call': error = `非法工具调用\n目前未启用任何工具。您的提供商有问题`; break;
-			case 'cache_expired': error = '消息引用失效\n您的消息数组长度可能超过后端缓存限制，或后端并发对话数量过多\n您可在供应商配置中关闭【消息引用】或等待负载降低'; break;
-		}
-	}
-	if (error) {
-		chunks.push({ type: "error", error, key: message });
+	const problem = describeMessageError(message);
+	if (problem) {
+		if (index !== messages.length - 1) problem.action = 0;
+		chunks.push(problem);
 	}
 };
 
@@ -495,10 +484,10 @@ const chunkKeyFunc = (message, chunk) => {
 	switch (type) {
 		default: keys.push(type); break;
 		case "progress": keys.push(chunk.data); break;
-		case "error": keys.push(type, chunk.error); break;
+		case "error": keys.push(type, chunk.detail, chunk.title); add(chunk.action); break;
 		case "text": keys.push(chunk.text); break;
 		case "think": add(chunk.think); break;
-		case "cmd": add([chunk.title, chunk.text]); break;
+		case "md": add([chunk.title, chunk.text]); break;
 		case "tool": keys.push(chunk.tools[chunk.idx]); break;
 		case "tool_group": keys.push(type, chunk.openKey); break;
 		case "tool_ui": {
@@ -959,7 +948,7 @@ export function MessageList({messages, navBar }) {
 
 		if (!isEditing(key)) {
 			// 有内容才能复制
-			if ((!isLast || notGenerating) && (key[MessageCopyHandler] || unconscious(content).find(item => item.text))) buttons.push(copyBtn);
+			if ((!isLast || notGenerating) && (key[MessageCopyHandler] || unconscious(content).some(item => item.type === 'text' || (item.type === 'md' && item.show)))) buttons.push(copyBtn);
 			if (notGenerating && mayChange) buttons.push(menuBtn);
 		} else {
 			buttons.push(saveBtn);
@@ -1384,6 +1373,7 @@ export function MessageList({messages, navBar }) {
 	return new AppendObserver(self => {
 		const wrapper = self.closest(".chat");
 		vl.attach(wrapper);
+		followStreamingMessages(wrapper, vl.dom);
 		self.replaceWith(vl.dom, branchAnchor);
 		if (navBar) createWaveNav(blocks, vl, wrapper);
 
@@ -1396,5 +1386,27 @@ export function MessageList({messages, navBar }) {
 		};
 		wrapper.vl = vl;
 		wrapper.syncLast = () => blocks.at(-1).syncLast();
+	});
+}
+
+/** @param {HTMLElement} wrapper
+ * @param {HTMLElement} list
+ */
+function followStreamingMessages(wrapper, list) {
+	// 在滚动时记录是否贴底，不能等内容增高后再测距离（一次可能追加整屏）。
+	const getDistance = () => wrapper.scrollHeight - wrapper.clientHeight - wrapper.scrollTop;
+	let distance = getDistance();
+	const onScroll = () => { distance = getDistance(); };
+	wrapper.addEventListener('scroll', onScroll);
+
+	const observer = new ResizeObserver(() => {
+		if (!unconscious(abortCompletion)) return;
+		if (distance <= (unconscious(lastScrollDirectionIsUp) ? 1 : 80)) wrapper.scrollTop = 1e9;
+	});
+	observer.observe(list, {box: 'border-box'});
+
+	$cleanup(list, () => {
+		observer.disconnect();
+		wrapper.removeEventListener('scroll', onScroll);
 	});
 }

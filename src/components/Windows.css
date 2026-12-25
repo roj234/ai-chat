@@ -120,7 +120,7 @@
         display: none;
     }
 
-    &.-dragging .win-header { cursor: grabbing; }
+    &.-dragging .title { cursor: grabbing !important; }
 
     /* —— 正文 —— */
     & .win-body {

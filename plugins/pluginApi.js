@@ -102,7 +102,7 @@ MessageRoles[USER_PROMPT_ROLE] = {
 		const prompt = self[USER_PROMPT] ?? self.prompt;
 		if (prompt) {
 			chunks.push({
-				type: "cmd",
+				type: "md",
 				title: "显示完整内容",
 				text: prompt
 			});

@@ -119,7 +119,13 @@ declare global {
             role: string | OpenAI.Role;
             id: number;
             time: number;
-            error?: string | { type: string };
+            error?: string | {
+                name: string;
+                message?: string;
+                status?: number;
+                usage?: number;
+                limit?: number;
+            };
             // 插件注册hook用的消息可以选择隐藏自身不渲染
             hidden?: boolean;
             // 父消息的偏移量，分支对话用
@@ -355,10 +361,11 @@ declare global {
         }
 
         type CollapsibleMarkdownPart = {
-            type: "cmd";
+            type: "md";
             title: string;
             text: string;
-            options: MarkdownRendererOptions;
+            options?: MarkdownRendererOptions;
+            show?: boolean;
         }
 
         type GalleryPart = {
@@ -389,7 +396,8 @@ declare global {
         type ErrorPart = {
             type: "error";
             title?: string;
-            error: string;
+            detail?: string;
+            action?: number;
         }
 
         type BranchPart = {

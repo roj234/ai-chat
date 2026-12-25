@@ -73,7 +73,7 @@ const copyFile = (name, conv) => fetch("skills/"+name).then(res => res.blob()).t
 	ignoreWP: true
 }, 0, conv));
 
-const SKILL_VERSION = "7";
+const SKILL_VERSION = "8";
 const nothing = {};
 
 EVENT_BUS.on('convCacheClear', (conv) => { delete conv[SKILL_INFO]; });
