@@ -294,8 +294,20 @@ const handleIndexRequest = async (key, request, event) => {
 		clearTimeout(timer);
 
 		if (response.ok) {
-			event.waitUntil(cache.put(key, response.clone()).catch(() => {}));
-			return response;
+			const isDocument = request.mode === 'navigate';
+			const headers = new Headers(response.headers);
+
+			if (isDocument) headers.set('Cross-Origin-Opener-Policy', 'same-origin',);
+			headers.set('Cross-Origin-Embedder-Policy', 'credentialless',);
+
+			const coop = new Response(response.body, {
+				status: response.status,
+				statusText: response.statusText,
+				headers,
+			});
+
+			event.waitUntil(cache.put(key, coop.clone()).catch(() => {}));
+			return coop;
 		}
 		console.warn('[SW] Index status ' + response.status + ', fallback to cache');
 	} catch (err) {
@@ -319,8 +331,17 @@ const handleAssetRequest = async (request, event) => {
 	if (cached) return cached;
 
 	// 浏览器可能发起 opaque 请求，比如背景图
-	const response = await fetch(request.url, { mode: 'cors', cache: 'no-store' });
+	let response = await fetch(request.url, { mode: 'cors', cache: 'no-store' });
 	if (response.ok) {
+		const headers = new Headers(response.headers);
+		headers.set('Cross-Origin-Embedder-Policy', 'credentialless',);
+
+		response = new Response(response.body, {
+			status: response.status,
+			statusText: response.statusText,
+			headers,
+		});
+
 		event.waitUntil(cache.put(request, response.clone()));
 	}
 

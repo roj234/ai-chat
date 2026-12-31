@@ -31,7 +31,17 @@ import {GLOBAL_SETTINGS} from "/src/settings.js";
 
 import {cloneNamed, downloadFile} from "/src/utils/utils.js";
 import {parseImageMeta} from "/common/imate.js";
-import {DONE, isIDB, kvListDel, kvListGet, kvListGetKeys, kvListSet, markMessageDirty} from "/src/database.js";
+import {
+	cloneState,
+	DIFF_SNAPSHOT,
+	DONE,
+	isIDB,
+	kvListDel,
+	kvListGet,
+	kvListGetKeys,
+	kvListSet,
+	markMessageDirty
+} from "/src/database.js";
 import {getToolParameters, registerToolset} from "/src/toolset.js";
 import {openModal, showToast} from "/src/components/Layer.js";
 import {Dropdown} from "/src/components/Dropdown.jsx";
@@ -66,6 +76,12 @@ import {openCharacterViewer} from "./page/characterViewer.js";
 import {appendText} from "/src/inject-message.js";
 
 compileSchema(schema);
+
+const editorIcons = {
+	'st|preset': 'ri-equalizer-line',
+	'st|char': 'ri-user-heart-line',
+	'st|lorebook': 'ri-book-open-line',
+};
 
 const definition = {
 	'st|preset': [
@@ -124,16 +140,18 @@ function createSchemaEditColumn(typeId, editorConstructor, defaultValue = {}) {
 	const doSave = async (name) => {
 		delete selectedItem._dirty;
 		let data = unconscious(selectedItem);
+
 		if (!isIDB) {
 			const cache = await kvListGet(typeId, name).catch(PROMISE_CATCH);
 			if (cache) {
-				for (let key in cache) delete cache[key];
-				Object.assign(cache, data);
-				// 这样就能用上 diff 了（其实不这么做也行，甚至bug还少一点（fail-close），但是流量能省一点是一点）
-				data = cache;
+				// 这样就能用上 diff 了
+				data[DIFF_SNAPSHOT] = cache[DIFF_SNAPSHOT];
+			} else {
+				delete data[DIFF_SNAPSHOT];
 			}
 		}
-		return kvListSet(data, typeId, name).then(() => {
+
+		return kvListSet(data, typeId, name, true).then(() => {
 			dropdown.setSelection(name);
 		}, e => {
 			selectedItem._dirty = '*';
@@ -173,7 +191,7 @@ function createSchemaEditColumn(typeId, editorConstructor, defaultValue = {}) {
 
 		handle = openWindow({
 			id: "panel-" + typeId,
-			icon: typeStr[0],
+			icon: <i className={editorIcons[typeId]} />,
 			title: () => unconscious(selectedItem)?.name || "unknown",
 			dock: "right",
 			width: 400,
@@ -220,7 +238,7 @@ function createSchemaEditColumn(typeId, editorConstructor, defaultValue = {}) {
 					value: name,
 					onConfirm(name) {
 						if (!name) return false;
-						const obj = structuredClone(defaultValue);
+						const obj = cloneState(defaultValue);
 						obj.name = name;
 						selectedItem.value = obj;
 						dropdown.setSelection(name);
@@ -247,7 +265,7 @@ function createSchemaEditColumn(typeId, editorConstructor, defaultValue = {}) {
 				}
 
 				showOverwriteConfirm(selectedItem, typeStr, () => kvListGet(typeId, name).then(value => {
-					selectedItem.value = isIDB ? value : structuredClone(value);
+					selectedItem.value = cloneState(value);
 					delete selectedItem._dirty;
 					$update(selectedItem);
 					dropdown.setSelection(name);
@@ -367,6 +385,12 @@ charBar.prepend(
 	<button className={"ri- btn ghost"} onClick={async () => {
 		openWindow({
 			id: "charViewer",
+			// 两张层叠的卡片，中间点缀四角星芒，突出收藏和管理的感觉。
+			icon: <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+				<path d="M5 18H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+				<rect x="7" y="7" width="15" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="2"/>
+				<path d="M14.5 9.5Q15 14 19.5 14.5Q15 15 14.5 19.5Q14 15 9.5 14.5Q14 14 14.5 9.5Z"/>
+			</svg>,
 			title: "橘色卡管理器",
 			element: openCharacterViewer
 		});
@@ -685,7 +709,7 @@ onConversationLoaded((conv, path, messages) => loadRPConversation(conv, messages
 function importObject(typeId, json, imageBlob) {
 	const [typeStr, names] = definition[typeId];
 	const cloned = cloneNamed(json, ["name", "time", ...names]);
-	if (imageBlob && !isIDB) cloned.image = imageBlob;
+	if (imageBlob) cloned.image = imageBlob;
 
 	return kvListSet(cloned, typeId).then(() => {
 		showToast(typeStr+" "+json.name+" 导入成功", 'ok');

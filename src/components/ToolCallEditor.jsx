@@ -1,11 +1,14 @@
 import './ToolCallCard.css';
-import {$state, $update, $watch, appendChildren, isPureObject, unconscious} from "unconscious";
+import {$computed, $foreach, $state, $update, $watch, appendChildren, isPureObject, unconscious} from "unconscious";
 import {JsonEditor} from "./JsonEditor.jsx";
-import {runTools, toolInfo, toolScriptRegistry} from "../toolset.js";
+import {inferAudioFormatFromBlob, runTools, toolInfo, toolScriptRegistry} from "../toolset.js";
 import {validateAndShowError} from "unconscious/common/json-schema-utils.js";
 import {EVENT_BUS, selectedConversation, updateMessageUI} from "../states.js";
 import {inspect} from "@roj234/util-inspect";
-import {getRandomString} from "../utils/utils.js";
+import {BlobImage, createBlobDisplay, errorBlock, getRandomString} from "../utils/utils.js";
+import {callCreateAudioPlayer} from "../utils/preview-bridge.js";
+import {AUDIO_MIMES, IMAGE_MIMES} from "./UserInputComposer.jsx";
+import {EditWidget} from "./EditWidget.jsx";
 
 /**
  *
@@ -33,14 +36,14 @@ export function ToolCallEditor({tools, idx, message}) {
         const initContent = tool.result?.content || "";
         const
             input = $state(formatJson(fn.arguments)),
-            output = $state(initContent),
+            output = $state(),
             argSyntax = $state(),
             argStruct = $state(),
             toolCallId = $state(tool.id);
         const reset = () => {
             toolName.value = fn.name;
             toolCallId.value = tool.id;
-            output.value = initContent;
+            output.value = Array.isArray(initContent) ? [...initContent.map(s => ({...s}))] : initContent;
             $update(input);
         };
 
@@ -48,6 +51,8 @@ export function ToolCallEditor({tools, idx, message}) {
         $watch(toolName, () => {
             nameError.value = !toolScriptRegistry[unconscious(toolName)];
         });
+
+        const isMultimodal = $computed(() => Array.isArray(unconscious(output)));
 
         let saveBtn;
         appendChildren(base, <>
@@ -70,8 +75,25 @@ export function ToolCallEditor({tools, idx, message}) {
                 <div className={"args error"} style:display={() => unconscious(argStruct) ? "" : "none"}>{argStruct}</div>
             </div>
             <div className="tool-body">
-                <div className="args-title">返回值<span className={"spacer"}></span>
-                    <button className={"rerun-btn"} disabled={() => argSyntax.error || unconscious(argStruct)} onClick={({target}) => {
+                <div className="args-title row">返回值
+                    <span className="row">
+                        多模态
+                        <input className="switch" style="width:28px;height:16px" checked={isMultimodal} type="checkbox" onChange={e => {
+                            const self = e.target;
+                            const targetStatus = self.checked;
+
+                            if (targetStatus) {
+                                output.value = [{
+                                    type: 'text',
+                                    text: String(unconscious(output)),
+                                }];
+                            } else {
+                                output.value = String(unconscious(output).filter(s => s.type === 'text').map(s => s.text).join('\n'));
+                            }
+                        }}/>
+                    </span>
+                    <span className="spacer"/>
+                    <button className="rerun-btn" disabled={() => argSyntax.error || unconscious(argStruct)} onClick={({target}) => {
                         const oldName = fn.name;
                         const oldArg = fn.arguments;
                         fn.name = unconscious(toolName);
@@ -91,7 +113,39 @@ export function ToolCallEditor({tools, idx, message}) {
                         <span className={"tooltip"}>{"以当前参数运行工具\n会覆写返回值"}</span>
                     </button>
                 </div>
-                <JsonEditor value={output} skipVerify={true} placeholder={"置空以在保存后手动运行"} />
+                {() => unconscious(isMultimodal) ? <div>
+                    {$foreach(output, part => {
+                        if (part.type === 'text') {
+                            return <EditWidget value={part.text} onChange={s => part.text = s} />
+                        } else if (part.type === 'image_url') {
+                            const file = part.image_url.url;
+
+                            const state = $state(file);
+                            return <div>
+                                {() => <BlobImage src={unconscious(state)}/>}
+                                {createBlobDisplay(state, "ri-file-image-line", blob => {
+                                    state.value = blob;
+                                    part.image_url = {url: blob};
+                                }, IMAGE_MIMES)}
+                            </div>;
+                        } else if (part.type === 'input_audio') {
+                            const src = part.input_audio.data;
+                            const state = $state(src);
+                            return <div>
+                                {() => callCreateAudioPlayer(unconscious(state))}
+                                {createBlobDisplay(state, "ri-file-music-line", blob => {
+                                    state.value = blob;
+                                    part.input_audio = {
+                                        data: blob,
+                                        format: inferAudioFormatFromBlob(blob)
+                                    };
+                                }, AUDIO_MIMES)}
+                            </div>;
+                        } else {
+                           return errorBlock(part, "不兼容的数据类型");
+                        }
+                    })}
+                </div> : <EditWidget value={output} onChange={s => output.value = s} placeholder="置空以在保存后手动运行" />}
             </div>
             <div className="tool-body">
                 <div style={"display:flex;gap:8px"}>

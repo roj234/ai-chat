@@ -1,6 +1,6 @@
 import {debugSymbol, unconscious} from "unconscious";
 import {showToast} from "../components/Layer.js";
-import {BRANCH_MANAGER, EVENT_BUS, messages as reactiveMessages} from "../states.js";
+import {BRANCH_MANAGER, EVENT_BUS, messages as reactiveMessages, VID_BRANCH_SENTRY} from "../states.js";
 import {redoToolCalls, undoToolCalls} from "../toolset.js";
 import {FSE_NotAllowed, FSE_NotFound, throwDOMException} from "/common/pure-utils.js";
 import {getImmediateMessages, markMessageDirty} from "../database.js";
@@ -28,8 +28,8 @@ const NOT_ALLOWED = () => throwDOMException("BranchManager array", FSE_NotAllowe
  */
 function createBranchManager(conv, messages) {
 	const first = messages[0];
-	let SENTRY = first.id === -1 ? first : {
-		id: -1, // 不保存到数据库
+	let SENTRY = first?.id === VID_BRANCH_SENTRY ? first : {
+		id: VID_BRANCH_SENTRY,
 		hidden: true
 	};
 	if (SENTRY !== first) messages.unshift(SENTRY);
@@ -217,7 +217,7 @@ function createBranchManager(conv, messages) {
 		} else {
 			const parentIndex = parent[INDEX];
 			// 只有父节点不是前一条消息时才写 parent
-			if (parentIndex !== index - 1) {
+			if (parentIndex < index - 1) {
 				message.parent = index - parentIndex;
 				appendChild(parent, message);
 			}
@@ -411,7 +411,13 @@ function createBranchManager(conv, messages) {
 				}
 
 				const at = path[start];
-				const rawIndex = at ? (at.role === 'fold' ? at.start : at[INDEX]) : messages.length;
+				if (!at) {
+					// 在可见路径末尾插入
+					proto.push(...addItems);
+					return removed;
+				}
+
+				const rawIndex = at.role === 'fold' ? at.start : at[INDEX];
 
 				const bak = [...messages];
 				messages.splice(rawIndex, 0, ...addItems);

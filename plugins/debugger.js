@@ -1,6 +1,6 @@
 import {EVENT_BUS} from "/src/states.js";
 import {$cleanup, $state} from "unconscious";
-import {inspect, INSPECT_ALL} from "@roj234/util-inspect";
+import {inspect} from "@roj234/util-inspect";
 import {openWindow} from "/src/components/Windows.jsx";
 import {generateEditorSkeleton} from "/src/components/JsonEditor.jsx";
 import {prettyError} from "/src/utils/utils.js";
@@ -36,7 +36,7 @@ const F12 = async () => {
 			<button className="btn -je" onClick={async () => {
 				try {
 					const result = await AsyncFunction(code)();
-					pushLog(inspect(result, INSPECT_ALL));
+					pushLog(inspect(result, { depth: 3 }));
 				} catch (e) {
 					pushLog(prettyError(e));
 				}

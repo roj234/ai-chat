@@ -68,7 +68,7 @@ export const manualCompaction = async conv => {
 		bm.setLeaf(rawMessages.at(-1));
 	}
 
-	if (finishReason === 'stop' && assistantMessage.content.trim().startsWith("# Task Handoff")) {
+	if (finishReason === 'stop' && assistantMessage.content?.trim?.().startsWith("# Task Handoff")) {
 		await new Promise(resolve => openModal({
 			title: "如何处理历史？",
 			message: "【删除】过去的对话记录或【折叠】它们。",

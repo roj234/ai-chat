@@ -120,6 +120,7 @@ const setLockStatus = (id, locked) => {
 			showReadonlyUI(id);
 		}
 	} else {
+		EVENT_BUS.post(['convSync', 'set'], conv);
 		hideReadonlyUI(id);
 	}
 };

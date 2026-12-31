@@ -40,7 +40,6 @@ import {createSettingDialog} from "./components/SettingDialog.jsx";
 import {createUserInputComposer} from "./components/UserInputComposer.jsx";
 import {onPluginLoaded} from "/plugins/PluginRegistry.js";
 import {DI, DID_TITLE_POSITION, injectCommonDI} from "./hooks.js";
-import {checkUpdate} from "/common/updater.js";
 import {sseFetch} from "/common/fetch-utils.js";
 import {sleep} from "/common/pure-utils.js";
 import {setBackHandler} from "../vendor/jsBridge.js";
@@ -201,15 +200,7 @@ const createApp = () => {
 			if (!config.name) config.name = "";
 			settings.sync(true);
 
-			if (config.checkUpdate) {
-				checkUpdate().then((info) => {
-					if (info.hasUpdate) {
-						updateLink.href = info.releaseUrl;
-						updateLink.title = "下载更新";
-						updateLink.append(<sup title={"发布时间: "+info.publishedAt} style={"color:red"}>*v{info.latestVersion}已可用</sup>);
-					}
-				});
-			}
+			if (config.checkUpdate && !import.meta.env.DEV) import("./utils/updater.js").then(s => s.checkUpdate(updateLink));
 
 			// Hash加载消息
 			let id;

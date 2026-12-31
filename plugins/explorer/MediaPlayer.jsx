@@ -262,8 +262,7 @@ export function createMediaPlayer(compact = false) {
 			media.src = urlOf(value);
 			media.playbackRate = speed;
 			if (autoplay) toggle();
-			if (!compact) extras(item, token).catch(() => {
-			});
+			if (!compact) extras(item, token).catch(() => {});
 		} catch (e) {
 			if (token === generation) error.textContent = e.message || '加载失败';
 		}
@@ -275,7 +274,7 @@ export function createMediaPlayer(compact = false) {
 		count.textContent = items.length + ' 项';
 		array.setItems(items);
 		showQueue(!compact && items.length > 1 && source.audio(items[start]) && root.clientWidth >= 660);
-		return load(start, true);
+		return load(start, !compact);
 	}
 
 	return {element: root, setMedia, actions: compact ? undefined : download};

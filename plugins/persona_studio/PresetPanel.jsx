@@ -1,9 +1,10 @@
 import "./PresetPanel.css";
-import {$computed, $state, $update, $watchWithCleanup, debugSymbol, unconscious} from "unconscious";
+import {$computed, $state, $update, $watch, $watchWithCleanup, debugSymbol, unconscious} from "unconscious";
 import {VirtualList} from "unconscious/common/VirtualList.js";
 import Filter from "unconscious/common/components/Filter.jsx";
 import {DEFAULT_SYSTEM_PROMPT} from "./prompt.js";
 import {deleteWithDrawback} from "/src/utils/utils.js";
+import {IMAGE_MIMES} from "/src/components/UserInputComposer.jsx";
 
 const EXPANDED = debugSymbol("EXPANDED");
 const SORT = debugSymbol("SORT");
@@ -287,9 +288,8 @@ function createLorebookList(dirtyHandle) {
  * @return {[import("unconscious").Renderable,VirtualList]}
  */
 function createTextList(handler, textFieldName) {
-	const dirtyHandle = $state({}, false, handler);
-
-
+	const dirtyHandle = $state({});
+	$watch(dirtyHandle, handler, false);
 
 	const list = <ul />;
 	const virtualList = new VirtualList({
@@ -520,6 +520,12 @@ export function _CharacterEditor(char) {
 			type: "input"
 		},
 		{
+			type: "file",
+			accept: IMAGE_MIMES,
+			id: "image",
+			name: "卡面",
+		},
+		{
 			name: "描述",
 			required: true,
 			id: "description",
@@ -572,8 +578,14 @@ export function _CharacterEditor(char) {
 	}} />;
 
 	// 他妈的，怎么又加内部API了，$state(object, deep, listenerMap)的第三个参数就是为这里加的
-	const expMsgListener = new Map;
-	const greetingListener = new Map;
+	const expMsgListener = () => {
+		char.dialogueExamples = expMsgVL.items.map((item) => item.content);
+		markDirty(char);
+	};
+	const greetingListener = () => {
+		char.greetings = greetingVL.items.map((item) => item.content);
+		markDirty(char);
+	};
 
 	const [lorebookEL, lorebookVL] = createLorebookList(char);
 	const [expMsgEL, expMsgVL] = createTextList(expMsgListener, "示例消息");
@@ -599,23 +611,19 @@ export function _CharacterEditor(char) {
 		},
 	]);
 
-	expMsgListener.set(() => {
-		char.dialogueExamples = expMsgVL.items.map((item) => item.content);
-		markDirty(char);
-	}, null);
-
-	greetingListener.set(() => {
-		char.greetings = greetingVL.items.map((item) => item.content);
-		markDirty(char);
-	}, null);
-
-	const newItem = (listener, item, index) => $state({ content: item }, false, listener);
+	const newItem = (listener, item, index) => new Proxy({content: item}, {
+		set(target, p, newValue, receiver) {
+			target[p] = newValue;
+			listener();
+			return true;
+		}
+	});
 
 	$watchWithCleanup($computed(() => char.value), () => {
 		charOptions.sync(false, true);
-		greetingVL.setItems((char.greetings || (char.greetings = [])).map(newItem.bind(null, greetingListener)));
-		expMsgVL.setItems((char.dialogueExamples || (char.dialogueExamples = [])).map(newItem.bind(null, expMsgListener)));
-		const arr = char.lorebook || (char.lorebook = []);
+		greetingVL.setItems((char.greetings ??= []).map(newItem.bind(null, greetingListener)));
+		expMsgVL.setItems((char.dialogueExamples ??= []).map(newItem.bind(null, expMsgListener)));
+		const arr = char.lorebook ??= [];
 		arr.forEach(item => item[TRIGGER] = item.triggers.join("\n"));
 		lorebookVL.setItems(arr);
 		autoMessageVL.setItems(char.autoMessages || (char.autoMessages = []));

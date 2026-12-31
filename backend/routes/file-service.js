@@ -173,9 +173,7 @@ export async function registerFsRoutes(router, allowExec, dataPath) {
 		async read(path, ctx) {
 			const stats = await fsp.stat(path);
 			if (stats.size > TEXT_FILE_MAX) {
-				const msg = `File too large (${stats.size} > ${TEXT_FILE_MAX})`;
-				if (!ctx?.send) throw msg; // for grep
-				return ctx.send(400, { error: msg });
+				throw `File too large (${stats.size} > ${TEXT_FILE_MAX})`;
 			}
 			return readAsString(await fsp.readFile(path));
 		},
@@ -948,7 +946,6 @@ logPath: ${logFile}`
 			let { code, text, duration } = await done;
 			reallyDone = true;
 
-			if (globalThis.AiChatAPI.hideUser) text = text.replaceAll(new RegExp("\\b"+process.env.USERNAME+"\\b", "g"), "user");
 			sendText(ctx.res, `${typeof code === 'number'?'Exit code '+code:code} (wall time ${(duration/1000).toFixed(1)}s)\n${text}`);
 		});
 	}

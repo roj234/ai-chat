@@ -259,11 +259,12 @@ export function convertGeminiRequest(body) {
 
 	const reasoningEffort = body.reasoning_effort ?? body.reasoning?.effort;
 	if (reasoningEffort != null) {
-		generationConfig.thinkingConfig.thinkingLevel = reasoningEffort;
-	}
-	const reasoningMaxTokens = body.thinking_budget_tokens ?? body.reasoning?.max_tokens;
-	if (reasoningMaxTokens != null) {
-		generationConfig.thinkingConfig.thinkingBudget = reasoningMaxTokens;
+		generationConfig.thinkingConfig.thinkingLevel = reasoningEffort.toUpperCase();
+	} else {
+		const reasoningMaxTokens = body.thinking_budget_tokens ?? body.reasoning?.max_tokens;
+		if (reasoningMaxTokens != null) {
+			generationConfig.thinkingConfig.thinkingBudget = reasoningMaxTokens;
+		}
 	}
 
 	if (body.tools) {

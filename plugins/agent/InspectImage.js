@@ -10,15 +10,15 @@ const readImage = fileAccess("readRaw");
  */
 export const InspectImage = {
 	name: 'InspectImage',
-	description: 'Reads an image file for visual inspection. You can zoom into a specific region by providing a bounding box, which crops the image to help read small text or examine unclear details.',
+	description: 'Reads an image file. Zoom into a specific region to help read small text or examine unclear details.',
 	parameters: {
 		type: 'object',
 		properties: {
 			path: { type: 'string' },
-			label: {
+			/*label: {
 				type: 'string',
-				description: 'Name or label identifying the object within the bounding box region. Use only when a bbox is provided.'
-			},
+				description: 'Optional human-readable description of the selected region.'
+			},*/
 			bbox: {
 				type: 'array',
 				items: {
@@ -28,12 +28,12 @@ export const InspectImage = {
 				},
 				minItems: 4,
 				maxItems: 4,
-				description: 'The bounding box as [x1, y1, x2, y2], normalized to a 0-1000 scale relative to the full image dimensions. (0,0) is the top-left corner.'
+				description: 'The region to inspect, as [left, top, right, bottom] coordinates normalized to 0–1000 relative to the full image.'
 			}
 		},
 		required: ['path']
 	},
-	title: prefixTitle("读图"),
+	title: prefixTitle("看"),
 
 	async script({ path, bbox, label }, resp, conv) {
 		const isImage = path.match(/\.(png|jpg|jpeg|bmp|webp)$/i);
@@ -65,7 +65,7 @@ export const InspectImage = {
 
 			imgBitmap.close();
 
-			blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+			blob = await canvas.convertToBlob({ type: 'image/png' });
 		}
 
 		blob = await compressImage(blob, cfg);

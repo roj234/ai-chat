@@ -1,4 +1,6 @@
-import {$store} from "unconscious";
+import {$store, $update} from "unconscious";
+import {openModal} from "../components/Layer.js";
+import {renderMarkdownToElement} from "../markdown/markdown.js";
 
 /**
  * @typedef {{
@@ -26,7 +28,7 @@ const updateInfo = $store("update", {}, {persist: true});
  * @param {boolean=} force 预留？
  * @return {Promise<UpdateInfo>}
  */
-export async function checkUpdate(force) {
+async function checkUpdate_(force) {
 	const lastCheckTime = updateInfo.time ?? 0;
 	const time = Date.now();
 	const canCheck = time > (updateInfo.retryAfter ?? 0) && time - lastCheckTime > 4000000;
@@ -46,7 +48,7 @@ export async function checkUpdate(force) {
 		if (remaining === '0') {
 			const after = parseInt(response.headers.get("x-ratelimit-reset")) * 1000;
 			updateInfo.retryAfter = after;
-			return new Promise((resolve) => setTimeout(() => resolve(checkUpdate(force)), after - Date.now()));
+			return new Promise((resolve) => setTimeout(() => resolve(checkUpdate_(force)), after - Date.now()));
 		}
 	}
 
@@ -71,6 +73,7 @@ export async function checkUpdate(force) {
 		latestVersion,
 		releaseUrl: release.html_url,
 		publishedAt: release.published_at,
+		prompted: info?.prompted
 	};
 
 	updateInfo.value = {
@@ -80,4 +83,50 @@ export async function checkUpdate(force) {
 	}
 
 	return info;
+}
+
+const styleText = `
+.update-modal {width: min(680px, calc(100vw - 32px));
+.-d {display: flex;flex-direction: column;gap: 4px;
+.-v {color: var(--text);font-size: 1.15em;font-weight: 700;}
+& time {color: var(--muted);font-size: .8em;}
+.-rn {margin-top: 10px;padding-top: 10px;border-top: 1px solid var(--border);color: var(--text);overflow-wrap: anywhere;}
+}}`;
+
+/** 显示版本更新详情；发布说明使用和消息相同的 Markdown 渲染器。 */
+const showUpdateDialog = (info) => {
+	openModal({
+		title: "发现新版本",
+		className: "update-modal",
+		message: <div className="-d">
+			<style>{styleText}</style>
+			<div className="-v">v{info.latestVersion} 已发布</div>
+			<time>{new Date(info.publishedAt).toLocaleString()}</time>
+			{renderMarkdownToElement(<div className="-rn"/>, info.releaseNote || "无更新说明。")}
+		</div>,
+		confirmMessage: "前往下载",
+		cancelMessage: "下次一定",
+		onConfirm() {
+			window.open(info.releaseUrl, "_blank", "noopener,noreferrer");
+		},
+		onCancel() {
+			info.prompted = info.latestVersion;
+			$update(updateInfo);
+		}
+	});
+};
+
+export const checkUpdate = (updateLink) => {
+	checkUpdate_().then((info) => {
+		if (info.hasUpdate) {
+			updateLink.href = info.releaseUrl;
+			updateLink.title = "下载更新";
+			updateLink.onclick = (event) => {
+				event.preventDefault();
+				showUpdateDialog(info);
+			};
+			updateLink.append(<sup title={"发布时间: "+info.publishedAt} style={"color:red"}>*v{info.latestVersion}已可用</sup>);
+			if (info.prompted !== info.latestVersion) showUpdateDialog(info);
+		}
+	});
 }

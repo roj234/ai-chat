@@ -233,10 +233,12 @@ declare global {
         type Schema = JsonSchemaUtils.Schema;
         type ObjectSchema = JsonSchemaUtils.ObjectSchema;
 
+        type FinishReason = 'stop' | 'length' | 'content_filter' | 'tool_calls' | 'error';
+
         // region Choice
         type Choice = {
             index: number;
-            finish_reason?: 'stop' | 'length' | 'function_call' | 'content_filter' | 'tool_calls' | 'error';
+            finish_reason?: FinishReason;
             native_finish_reason?: string;
             error?: ErrorResponse;
 

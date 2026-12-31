@@ -1,10 +1,17 @@
-import {$watch} from "unconscious";
+import {$computed, $foreach, $vforeach, $watch, unconscious} from "unconscious";
 
 import "./WaveNav.css";
 import {PASSIVE_EVENT} from "@roj234/shared";
 import {VirtualList} from "unconscious/common/VirtualList.js";
 import {getTextContent} from "../utils/utils.js";
 import {prettyTime} from "unconscious/common/Utils.js";
+import {deepEqual} from "@roj234/shared/objects";
+
+const BASE_HEIGHT = 18; // 必须和CSS相同
+const BAR_HEIGHT = 3;
+const BASE_WIDTH = 10;   // 默认短横线宽度(px)
+const MAX_ADD_WIDTH = 34; // 波峰最大额外伸长宽度(px)
+const WAVE_RADIUS = 75;   // 正弦波影响半径(px)
 
 const isUserMessage = item => item.key.role === 'user' && item.key.label == null;
 
@@ -15,175 +22,179 @@ const isUserMessage = item => item.key.role === 'user' && item.key.label == null
  * @param {HTMLDivElement} container
  */
 export const createWaveNav = (blocks, messageList, container) => {
-	const track = <div className="-track" />;
-	const nav = <div className="-nav">{track}</div>;
-	const tooltip = <div className="-tooltip" />;
-	container.append(<div className="wave-nav">{nav}{tooltip}</div>);
+	const userMessages = $computed(() => blocks.filter(isUserMessage), [blocks]);
 
-	let messages = [];
-	const indices = new Map();
-	let current, preview;
-	let rowHeight = 18;
-	let pointerY = null;
-	let press = null;
-	let browsing = false;
-	let idleTimer, frame;
+	let lastTop, lastActive, lastY;
+	let lastClosestIdx = -1;
+	let widths;
+	let scheduled;
 
-	// 用完整高度保留原生惯性滚动，只复用视口和上下各两条缓冲区的刻度。
-	function render() {
-		const top = nav.scrollTop;
-		const height = nav.clientHeight;
-		const count = Math.min(messages.length, Math.ceil(height / rowHeight) + 5);
-		const start = Math.max(0, Math.min(messages.length - count, Math.floor(top / rowHeight) - 2));
-		const y = pointerY == null ? null : Math.max(0, Math.min(height - 1, pointerY));
-		const active = y == null ? -1 : Math.floor((top + y) / rowHeight);
-		while (track.childElementCount > count) track.lastElementChild.remove();
-		while (track.childElementCount < count) {
-			track.append(<div className="-item"><div className="-bar" /></div>);
-		}
-		const item = messages[active];
-		nav.classList.toggle('-in', !!item);
-		for (let i = 0; i < count; i++) {
-			const index = start + i;
-			const row = track.children[i];
-			row.style.transform = `translateY(${index * rowHeight}px)`;
-			row.classList.toggle('-current', messages[index] === current);
-			row.classList.toggle('-active', index === active);
-			if (item) {
-				const distance = Math.abs((index + 0.5) * rowHeight - top - y);
-				const wave = distance < 75 ? (1 + Math.cos(Math.PI * distance / 75)) / 2 : 0;
-				row.firstElementChild.style.width = `${10 + 34 * wave}px`;
+	function updateSineWave(pointerY) {
+		lastY = pointerY;
+
+		let closestIdx = -1;
+		let closestY = -1;
+		let closestElem = null;
+		let minDistance = Infinity;
+
+		const vl = waveNav.firstElementChild;
+
+		const count = vl.childElementCount;
+		if (!count) return;
+
+		lastTop ??= vl.firstElementChild.getBoundingClientRect().top;
+		if (widths?.length !== count) widths = new Float32Array(count);
+
+		waveNav.classList.add('-in');
+		vl.childNodes.forEach((item, idx) => {
+			const itemCenterY = lastTop + idx * BASE_HEIGHT + (BASE_HEIGHT / 2);
+			const dist = Math.abs(pointerY - itemCenterY);
+
+			if (dist < minDistance) {
+				minDistance = dist;
+				closestIdx = idx;
+				closestY = itemCenterY;
+				closestElem = item;
 			}
-		}
-		if (item && item !== preview) {
-			const msg = item.key;
-			tooltip.replaceChildren(<span className="-ago">{prettyTime(msg.time)}</span>, getTextContent(msg)?.slice(0, 500));
-		}
-		preview = item;
-		tooltip.classList.toggle('-show', !!item);
-		if (item) tooltip.style.top = `${nav.getBoundingClientRect().top + (active + 0.5) * rowHeight - top - 16}px`;
-	}
 
-	function schedule() {
-		frame ??= requestAnimationFrame(() => {
-			frame = null;
-			render();
+			if (dist < WAVE_RADIUS) {
+				const ratio = dist / WAVE_RADIUS;
+				// 钟形正弦波包络
+				widths[idx] = (Math.cos(ratio * Math.PI) + 1) / 2;
+			} else {
+				widths[idx] = 0;
+			}
 		});
+
+		if (!scheduled) {
+			scheduled = requestAnimationFrame(() => {
+				scheduled = 0;
+				vl.childNodes.forEach((item, idx) => {
+					const bar = item.firstElementChild;
+					const width = BASE_WIDTH + MAX_ADD_WIDTH * widths[idx];
+					bar.style.width = `${width.toFixed(1)}px`;
+				})
+			});
+		}
+
+		if (lastClosestIdx === closestIdx) return lastClosestIdx;
+		lastClosestIdx = closestIdx;
+
+		lastActive?.classList.remove('-active');
+		lastActive = closestElem;
+
+		// 显示波峰对应的用户消息单行预览气泡
+		if (closestIdx !== -1 && minDistance < 45) {
+			const msg = userMessages[closestIdx].key;
+			waveTooltip.replaceChildren(<span className="-ago">{prettyTime(msg.time)}</span>, getTextContent(msg)?.slice(0, 500));
+			waveTooltip.style.top = `${closestY - 16}px`;
+			waveTooltip.classList.add('-show');
+			closestElem.classList.add('-active');
+		} else {
+			waveTooltip.classList.remove('-show');
+		}
+		return closestIdx;
 	}
 
-	function follow() {
-		const index = indices.get(current);
-		if (!browsing && index != null) nav.scrollTop = (index + 0.5) * rowHeight - nav.clientHeight / 2;
-		schedule();
+	function resetSineWave() {
+		waveNav.classList.remove('-in');
+		waveTooltip.classList.remove('-show');
+
+		cancelAnimationFrame(scheduled);
+		lastActive?.classList.remove('-active');
+		lastClosestIdx = -1;
+		lastTop = null;
+		lastActive = null;
+		scheduled = 0;
 	}
 
-	function resize() {
-		rowHeight = parseFloat(getComputedStyle(nav).getPropertyValue('--wave-row')) || 18;
-		track.style.height = `${messages.length * rowHeight}px`;
-		follow();
+	function scrollToUserMsg(idx, item) {
+		if (idx) item = userMessages[idx];
+		messageList.scrollIntoView(
+			item,
+			{  block: 'start' }
+		);
 	}
 
-	function finish() {
-		clearTimeout(idleTimer);
-		browsing = false;
-		pointerY = null;
-		press = null;
-		schedule();
-	}
+	let lastTouchedIdx = -1;
+	let waveTooltip = <div className="-tooltip" />;
+	const itemRenderer = (item) => {
+		return <div className='-item' _key={item} onClick={() => scrollToUserMsg(null, item)}>
+			<div className="-bar" />
+		</div>
+	};
+	const isLong = $computed(() => userMessages.length > 100);
+	let waveNav = <div className="-nav"
+		onMouseMove={ev => updateSineWave(ev.clientY)}
+		onMouseLeave={resetSineWave}
+		onTouchStart.passive={(e) => {
+			const touchY = e.touches[0].clientY;
+			lastTouchedIdx = updateSineWave(touchY);
+		}}
+		onTouchMove.passive={(e) => {
+			const touchY = e.touches[0].clientY;
+			const currentIdx = updateSineWave(touchY);
 
-	// 惯性滚动期间保持预览；结束后等正文再次滚动才恢复跟随。
-	function idle() {
-		clearTimeout(idleTimer);
-		if (!press) idleTimer = setTimeout(finish, 1800);
-	}
+			if (currentIdx !== -1 && currentIdx !== lastTouchedIdx) {
+				lastTouchedIdx = currentIdx;
+				scrollToUserMsg(currentIdx);
+				navigator.vibrate?.(8);
+			}
+		}}
+		onTouchEnd={() => {
+			if (lastTouchedIdx !== -1) scrollToUserMsg(lastTouchedIdx);
+			setTimeout(resetSineWave, 150);
+		}}
+	>{() => unconscious(isLong) ? $vforeach(userMessages, itemRenderer) : <div className="_vl">{$foreach(userMessages, itemRenderer)}</div>}</div>;
 
-	function locate(e) {
-		pointerY = e.clientY - nav.getBoundingClientRect().top;
-		return messages[Math.floor((nav.scrollTop + pointerY) / rowHeight)];
-	}
-
-	nav.addEventListener('pointerdown', e => {
-		if (!e.isPrimary || e.button !== 0) return;
-		browsing = true;
-		press = {x: e.clientX, y: e.clientY, item: locate(e)};
-		clearTimeout(idleTimer);
-		schedule();
+	waveNav.addEventListener('scroll', () => {
+		if (lastTop != null) {
+			lastTop = null;
+			updateSineWave(lastY);
+		}
 	});
-	nav.addEventListener('pointermove', e => {
-		if (!e.isPrimary) return;
-		if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6) press.moved = true;
-		locate(e);
-		schedule();
-	});
-	nav.addEventListener('pointercancel', () => {
-		// 浏览器接管触摸滚动后会取消指针，绝不能据此触发跳转。
-		press = null;
-		idle();
-	});
-	nav.addEventListener('pointerleave', e => {
-		if (e.pointerType === 'mouse') finish();
-	});
-	nav.addEventListener('pointerup', e => {
-		if (!press || !e.isPrimary) return;
-		const item = locate(e);
-		const tap = !press.moved && item && press.item === item && Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 6;
-		press = null;
-		if (!tap) return idle();
-		finish();
-		messageList.scrollIntoView(item, {behavior: 'smooth', block: 'start'});
-	});
-	nav.addEventListener('wheel', e => {
-		browsing = true;
-		locate(e);
-		idle();
-	}, PASSIVE_EVENT);
-	nav.addEventListener('scroll', () => {
-		if (browsing) idle();
-		schedule();
-	}, PASSIVE_EVENT);
 
+	let lastItem;
 	const onScroll = () => {
-		let currentItem;
+		const currentItem = new Set;
 		let currentItemInvisible;
 
 		for (let i = messageList._start; i < messageList._end; i++) {
 			const item = messageList.items[i];
-			if (item && isUserMessage(item)) {
-				if (messageList.getValue(i)?.getBoundingClientRect().top > 0) {
-					currentItem = item;
-					break;
+			if (isUserMessage(item)) {
+				const rect = messageList.getValue(i).getBoundingClientRect();
+				if (rect.top > 0) {
+					if (rect.top > innerHeight) break;
+					currentItem.add(item);
 				}
-
 				currentItemInvisible = item;
 			}
 		}
 
-		currentItem ??= currentItemInvisible;
-		if (currentItem == null) {
-			for (let i = messageList._start - 1; i >= 0; i--) {
-				const item = messageList.items[i];
-				if (item && isUserMessage(item)) {
-					currentItem = item;
-					break
+		if (!currentItem.size) {
+			if (currentItemInvisible) {
+				currentItem.add(currentItemInvisible);
+			} else {
+				for (let i = messageList._start - 1; i >= 0; i--) {
+					const item = messageList.items[i];
+					if (isUserMessage(item)) {
+						currentItem.add(item);
+						break
+					}
 				}
 			}
 		}
 
-		if (current !== currentItem) {
-			current = currentItem;
-			follow();
+		if (!deepEqual(lastItem, currentItem)) {
+			lastItem = currentItem;
+			waveNav.firstElementChild.childNodes.forEach((item) => {
+				item.classList.toggle('-current', currentItem.has(item._key));
+			});
 		}
 	};
 
-	function rebuild() {
-		messages = blocks.filter(isUserMessage);
-		indices.clear();
-		messages.forEach((item, index) => indices.set(item, index));
-		resize();
-		requestAnimationFrame(onScroll);
-	}
-	$watch(blocks, rebuild, false);
+	$watch(userMessages, () => {onScroll(); waveNav.classList.toggle('long', userMessages.length > 100) }, false);
 	container.addEventListener('scroll', onScroll, PASSIVE_EVENT);
-	new ResizeObserver(resize).observe(nav);
-	rebuild();
+	container.append(<div className="wave-nav">{waveNav}{waveTooltip}</div>);
 }
+

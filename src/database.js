@@ -7,7 +7,8 @@ import {
 	LOCKED,
 	selectedConversation,
 	updateConversationListUI,
-	VID_DATABASE_PROMISE
+	VID_ASSISTANT_GENERATING,
+	VID_DATABASE_TRANSACTION
 } from "./states.js";
 import {deepEqual, delta, patch} from "@roj234/shared/objects";
 import {cloneNamed, prettyError} from "./utils/utils.js";
@@ -19,6 +20,12 @@ import {enableBranches} from "./utils/BranchManager.js";
 
 export const DIFF_SNAPSHOT = debugSymbol("State");
 export const IdempotencyKeyForReplay = debugSymbol("MQ_KEY");
+export const cloneState = obj => {
+	if (isIDB) return obj;
+	const copied = structuredClone(obj);
+	copied[DIFF_SNAPSHOT] = obj[DIFF_SNAPSHOT];
+	return copied;
+}
 
 const PENDING_UPDATE = debugSymbol("PendingUpdate");
 const M_CACHE = debugSymbol("Messages");
@@ -209,18 +216,19 @@ export const fetchMessages = throttledPromise(async conversation => {
 			messages.push({
 				role: "assistant",
 				parent: conversation.resumeParent,
-				id: -1
+				id: VID_ASSISTANT_GENERATING
 			});
 		}
 
-		delete messages[BRANCH_MANAGER];
 		if (isBranchConversation) {
 			messages = enableBranches(conversation);
 		}
 
 		await EVENT_BUS.post(['convLoad'], conversation, messages);
 	} else {
-		if (isBranchConversation) return enableBranches(conversation);
+		return messages[BRANCH_MANAGER] ?? (
+			isBranchConversation ? enableBranches(conversation) : messages
+		);
 	}
 
 	return messages;
@@ -282,6 +290,7 @@ const updateConversation_ = async (conversation, messages, keepTime) => {
 				conversations.unshift(conversation);
 		}, err => {
 			delete conversation.id;
+			conversation[DIFF_SNAPSHOT] = {};
 			throw err;
 		});
 
@@ -356,7 +365,7 @@ const updateConversation_ = async (conversation, messages, keepTime) => {
 				}
 			} else {
 				// 新消息防止重复入库
-				message.id = VID_DATABASE_PROMISE;
+				message.id = VID_DATABASE_TRANSACTION;
 			}
 
 			if (!keepTime) conversation.time = Date.now();
@@ -382,8 +391,9 @@ const updateConversation_ = async (conversation, messages, keepTime) => {
 			}, (err) => {
 				// 回滚
 				delete message[M_CLEAN];
-				if (message.id === VID_DATABASE_PROMISE) delete message.id;
-				else if (oldSnapshot !== undefined) messages[M_DIFF_SNAPSHOT].set(id, oldSnapshot);
+				if (message.id === VID_DATABASE_TRANSACTION) delete message.id;
+				// disable diff on error
+				else if (oldSnapshot !== undefined) messages[M_DIFF_SNAPSHOT].set(id, {});
 				throw err;
 			}));
 		}

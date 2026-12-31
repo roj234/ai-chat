@@ -52,6 +52,18 @@ export const toolInfo = {};
  */
 export const toolScriptRegistry = {};
 
+export const inferAudioFormatFromBlob = blob => {
+	let ext = blob.name || '';
+	if (ext) {
+		ext = ext.slice(ext.lastIndexOf('.')+1).toLowerCase();
+		if (ext === 'wav' || ext === 'mp3') return ext;
+	}
+
+	const type = blob.type;
+	const slice = type.slice(type.indexOf('/') + 1);
+	return slice === 'mpeg' ? 'mp3' : slice || ext;
+};
+
 /**
  * 工具返回内容对象（通过这个接口可以返回图片、音频(WIP)等）
  * @type {OpenAI.ContentPart}
@@ -74,7 +86,7 @@ export class ContentPart {
 			type: "input_audio",
 			input_audio: {
 				data: audio,
-				format: audio.type.slice(audio.type.indexOf('/') + 1)
+				format: inferAudioFormatFromBlob(audio)
 			}
 		});
 		return this;

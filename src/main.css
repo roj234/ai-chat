@@ -1016,6 +1016,7 @@ merror {
             flex-direction: row-reverse;
             align-items: center;
             height: 32px;
+            margin-right: 10px;
         }
     }
 

@@ -11,7 +11,7 @@ const CACHE = debugSymbol("WidgetCache");
 
 EVENT_BUS.on('convCacheClear', conv => {delete conv[CACHE];});
 
-const allowedTags = new Set([...HTMLTagWhitelist, 'style']);
+const allowedTags = [...HTMLTagWhitelist, 'style'];
 
 registerCodeBlockRenderer("widget", (text, language, node, is_finished, context) => {
 	const conv = context.conversation;
@@ -67,6 +67,6 @@ registerCodeBlockRenderer("widget", (text, language, node, is_finished, context)
 
 	if (p) {
 		if (typeof p === 'function') p(text, is_finished);
-		else p.then(() => pre[STATE](text, is_finished));
+		else p.then(() => pre[STATE] && pre[STATE](text, is_finished));
 	}
 });

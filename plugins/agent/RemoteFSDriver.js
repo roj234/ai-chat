@@ -103,11 +103,21 @@ export const createRemoteFileSystem = (baseUrl, pat, fileBase, cap) =>
 			// Append extra params as query string
 			const sep = endpoint.includes('?') ? '&' : '?';
 
-			const {overwrite = true, content, stream: s1, signal: s2, metaOnly, offset, lastModified, ...rest} = parameters;
+			const {
+				overwrite = true, content,
+				stream: s1, signal: s2,
+				metaOnly,
+				offset, length,
+				lastModified, ...rest
+			} = parameters;
+
 			body = content;
 			stream = s1;
 			if (metaOnly) method = "HEAD";
-			if (offset) headers['Range'] = `bytes=${parameters.offset}-`;
+
+			const hasLength = length != null;
+			if (offset || hasLength) headers['Range'] = `bytes=${offset}-${hasLength ? offset + length - 1 : ''}`;
+
 			if (!overwrite) headers['if-none-match'] = '*';
 			if (lastModified) headers['X-MTime'] = lastModified;
 			signal = s2;

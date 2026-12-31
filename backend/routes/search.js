@@ -47,17 +47,17 @@ export function registerSearchRoutes(router) {
 
 		let vectorKeys = new Map;
 		if (vectorDB) {
-			console.time("语义搜索");
+			//console.time("语义搜索");
 			// ids 结构为 [{id: "m#abc", score: 0.9}, ...]
 			const matches = await vectorDB.query(keyword, limit, 0.5);
 			matches.forEach(m => vectorKeys.set(parseInt(m.id.slice(2), 36), m.score));
-			console.timeEnd("语义搜索");
+			//console.timeEnd("语义搜索");
 		}
 
 		const searchPattern = `%${keyword}%`;
 
 		const placeholders = Array(vectorKeys.size).fill('?').join(',');
-		console.time("查询数据库");
+		//console.time("查询数据库");
 		const sql = `
             WITH MatchedSet AS (
                 -- 找出所有命中的消息及其所属对话
@@ -100,8 +100,8 @@ export function registerSearchRoutes(router) {
 			limit,
 			10 // 每个对话最多返回的消息数量
 		);
-		console.timeEnd(`查询数据库`);
-		console.log(`完成，找到 ${rows.length} 条消息`);
+		//console.timeEnd(`查询数据库`);
+		//console.log(`完成，找到 ${rows.length} 条消息`);
 
 		// 3. 内存聚合（将扁平的行结构转回 conversation -> messages 结构）
 		const conversations = new Map();

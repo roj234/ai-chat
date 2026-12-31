@@ -29,7 +29,7 @@ import {DI, DID_INPUT_BOX_POSITION} from "../hooks.js";
 import {USER_PROMPT_ROLE} from "/plugins/pluginApi.js";
 
 export const TEXT_MIMES = "text/plain";
-export const AUDIO_MIMES = "audio/wav,audio/mp3,audio/flac,audio/ogg";
+export const AUDIO_MIMES = "audio/wav,audio/mp3";
 export const IMAGE_MIMES = "image/png,image/jpeg,image/bmp,image/gif,image/apng,image/webp";
 export const VIDEO_MIMES = "video/mp4,video/avi,video/m4v";
 

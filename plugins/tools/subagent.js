@@ -167,6 +167,7 @@ async function createSubagent(par, response, conv, tools) {
 
 	const agentIndex = (await initAgentCache(conv)).index;
 	let definition = par.definition || agentIndex.general;
+	const args = par.args;
 
 	if (definition) {
 		if (!definition.includes('/')) {
@@ -181,7 +182,6 @@ async function createSubagent(par, response, conv, tools) {
 		}, response, conv));
 
 		const tpl = Object.create(null);
-		const args = par.args;
 		if (Array.isArray(args)) {
 			for (let i = 0; i < args.length; i++) {
 				tpl["argv"+i] = args[i];
@@ -293,6 +293,10 @@ async function createSubagent(par, response, conv, tools) {
 
 		_skills = skills;
 		systemPrompt = content;
+	} else {
+		if (args?.[0]) {
+			agent.presets = args[0];
+		}
 	}
 
 	agent.sa_notify = 0;

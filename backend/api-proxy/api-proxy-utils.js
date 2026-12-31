@@ -6,7 +6,7 @@ import {openAsBlob} from "node:fs";
 import {deepEntries} from "unconscious/common/json-schema-utils.js";
 import {HttpError} from "../app.js";
 
-export const apiProxyLog = (str, ...args) => console.log(`[ApiProxy] `+str, ...args);
+export const apiProxyLog = (str, ...args) => !__DISABLE_LOG_TEST__ && console.log(`[ApiProxy] `+str, ...args);
 
 /**
  * 消息引用缓存：hash -> 完整消息对象

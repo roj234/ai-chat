@@ -11,6 +11,7 @@ import {randomUUID, throwDOMException} from "/common/pure-utils.js";
 import {SHA256} from "unconscious/common/SHA256.js";
 import {AS_IS} from "@roj234/shared";
 import {callPreviewImage} from "./preview-bridge.js";
+import {formatSize, prettyTime} from "unconscious/common/Utils.js";
 
 export {prettyError};
 
@@ -48,6 +49,33 @@ export const errorBlock = (error, title) => {
 		</div>
 		{pre}
 	</div>;
+};
+
+/**
+ *
+ * @param {File} blob
+ * @param {string} className
+ * @param {(File) => void} [changer]
+ * @param {string} [kind]
+ * @return {JSX.Element}
+ */
+export const createBlobDisplay = (blob, className, changer, kind) => {
+	const deleted = blob.size <= 0;
+	return <div className={"text-attachment"+(deleted ? " deleted" : "")}>
+		<div className="attach-header">
+			<i className={className}></i>
+			<span className="ellipsis">{() => blob.name || "文件"}</span>
+			{!deleted && <span className="attach-meta ellipsis">{() => formatSize(blob.size)}, {() => prettyTime(blob.lastModified)}上传</span>}
+		</div>
+		{changer
+			? <label className="btn" onClick={e => e.stopPropagation()}><i className="ri-edit-2-line"></i> 替换 <input type="file" hidden={true} accept={kind} onChange={e => {
+				changer(e.target.files[0]);
+			}}/></label>
+			: <button className="btn" disabled={deleted} onClick={() => downloadFile(blob)}>
+				<i className="ri-download-line"></i> 下载
+			</button>
+		}
+	</div>
 };
 
 export const onReuse_Callback = debugSymbol("onReuse");

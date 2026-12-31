@@ -352,9 +352,10 @@ export const kvListSet = (value, type, name) => serialLock(value, () => doKvList
  * @param {Object} value
  * @param {string} type
  * @param {string=} [name]
+ * @param {boolean=false} [_isolatedInstance]
  * @return {Promise<void>}
  */
-const doKvListSet = async (value, type, name) => {
+const doKvListSet = async (value, type, name, _isolatedInstance) => {
 	if (name) value.name = name;
 	else name = value.name;
 
@@ -384,7 +385,13 @@ const doKvListSet = async (value, type, name) => {
 		...diff
 	}).then(() => {
 		value[DIFF_SNAPSHOT] = prev ? patch(prev, structuredClone(diff)) : structuredClone(value);
-		kvsCache.set(cacheKey, value);
+		if (_isolatedInstance) {
+			const cloned = structuredClone(value);
+			cloned[DIFF_SNAPSHOT] = value[DIFF_SNAPSHOT];
+			kvsCache.set(cacheKey, cloned);
+		} else {
+			kvsCache.set(cacheKey, value);
+		}
 		EVENT_BUS.post(['kvs', type, 'set'], name, rep(value.meta));
 	}, (e) => {
 		if (e === 'EPATCH') {
