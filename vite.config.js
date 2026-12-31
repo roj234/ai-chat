@@ -163,6 +163,10 @@ export default defineConfig(async ({mode}) => {
         }
     },
 
+    optimizeDeps: {
+        include: ['mediabunny']
+    },
+
     base: '',
     build: {
         modulePreload: { polyfill: false },

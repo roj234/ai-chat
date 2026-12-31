@@ -5,11 +5,12 @@ import {readAsString} from "/common/chardet.js";
 import {formatSize} from "unconscious/common/Utils.js";
 import {currentCombinedConfig} from "../presets.js";
 import {compressImage} from "/common/imate.js";
-import {config} from "../states.js";
+import {inferAudioFormatFromBlob} from "../toolset.js";
 
 /**
  * @param {File} file
  * @param {OpenAI.ContentPart[]} attachments
+ * @param {boolean} [isCompressed]
  */
 export function blobToAttachment(file, attachments, isCompressed) {
 	if (file.size > 52428800) {
@@ -18,7 +19,7 @@ export function blobToAttachment(file, attachments, isCompressed) {
 	}
 
 	if (file.type.startsWith('image')) {
-		if (!config.modalities.includes("image")) {
+		if (!currentCombinedConfig.modalities.includes("image")) {
 			showToast("模型不支持图像输入");
 			return;
 		}
@@ -34,8 +35,14 @@ export function blobToAttachment(file, attachments, isCompressed) {
 		};
 		attachments.push(item);
 	} else if (file.type.startsWith('audio')) {
-		if (!config.modalities.includes("audio")) {
+		if (!currentCombinedConfig.modalities.includes("audio")) {
 			showToast("模型不支持音频输入");
+			return;
+		}
+
+		const format = inferAudioFormatFromBlob(file);
+		if (format !== 'wav' && format !== 'mp3') {
+			showToast("系统仅支持 WAV 或 MP3 音频，其它格式请通过文件工具读取");
 			return;
 		}
 
@@ -43,7 +50,7 @@ export function blobToAttachment(file, attachments, isCompressed) {
 			type: "input_audio",
 			input_audio: {
 				data: file,
-				format: file.type.slice(file.type.indexOf('/') + 1)
+				format
 			}
 		});
 	} else if (file.type.startsWith('text')) {

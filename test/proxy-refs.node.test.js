@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 
 globalThis.IS_ANDROID_BUILD = false;
+globalThis.__DISABLE_LOG_TEST__ = true;
 // fetch-utils captures fetch at import time. Keep upstream traffic inside this test file.
 let upstream;
 const original = globalThis.fetch;

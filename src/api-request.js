@@ -159,10 +159,14 @@ const cleanModelName = name => {
  *     capture?: boolean,
  *     usage?: string
  * }} [extraAction]
- * @returns {Promise<false|string>}
+ * @returns {Promise<AiChat.AgentLoopResult>}
  */
 export async function agentLoop(conversation, messages, cfg, extraAction) {
 	if (conversation.noAI) throwDOMException("文件传输助手功能已经弃用。这条提示很快也将删除");
+
+	// 禁止操作LOCKED的消息
+	const writeProtect = conversation[LOCKED];
+	if (writeProtect && !conversation.resumeId) return 'interrupt';
 
 	if (runningConversations.has(conversation.id)) throwDOMException("agentLoop is running for "+conversation.id);
 
@@ -192,8 +196,6 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 
 	const refreshLastMessage = () => isDisplaying() && DI_messageContainer.syncLast();
 
-	// 在流开始之前检查 LOCKED 状态
-	const writeProtect = conversation[LOCKED];
 	try {
 		const convCombined = await resolvePreset(conversation);
 		if (cfg) cfg = { ...convCombined, ...cfg };
@@ -408,24 +410,26 @@ export async function agentLoop(conversation, messages, cfg, extraAction) {
 		const capture = extraAction?.capture;
 		if (capture) {
 			safelyRemoveLastMessage(messages, assistantMessage);
-		} else if ('error' !== loopEndReason && 'interrupt' !== loopEndReason) {
-			if (!conversation.title) {
-				if (logItem[DS_TITLE]) {
-					setConversationTitle(conversation, logItem[DS_TITLE], true);
-					delete logItem[DS_TITLE];
-				} else if (assistantMessage.content || messages_uc.length > 10) {
-					generateChatTitle(conversation, messages_uc, cfg);
+		} else {
+			if ('error' !== loopEndReason && 'interrupt' !== loopEndReason) {
+				if (!conversation.title) {
+					if (logItem[DS_TITLE]) {
+						setConversationTitle(conversation, logItem[DS_TITLE], true);
+						delete logItem[DS_TITLE];
+					} else if (assistantMessage.content || messages_uc.length > 10 || !config.generateTitle) {
+						generateChatTitle(conversation, messages_uc, cfg);
+					}
+				}
+
+				const max = cfg.maxContext;
+				if (max && conversation.contextUsage >= max) {
+					loopEndReason = 'limit';
+					errorMessage = {name:'context_limit',usage:conversation.contextUsage,limit:max};
 				}
 			}
 
-			const max = cfg.maxContext;
-			if (max && conversation.contextUsage >= max) {
-				loopEndReason = 'limit';
-				errorMessage = {name:'context_limit',usage:conversation.contextUsage,limit:max};
-			}
-
+			if (isSuccess && hasPendingInput()) loopEndReason = 'pause';
 		}
-		if (isSuccess && hasPendingInput()) loopEndReason = 'pause';
 
 		const arr = ['loopResp', loopEndReason];
 
@@ -955,9 +959,8 @@ async function buildCompletionPayload(
 	for (let i = 0; i < BODY_PARAMETERS.length; i++){
 		const par = BODY_PARAMETERS[i];
 		const v = config[par.id];
-		if (v !== undefined && v !== par.default) {
-			body[par.body_id] = v;
-		}
+		if (par.id === 'stop' && !v?.length) continue;
+		if (v !== undefined && v !== par.default) body[par.body_id] = v;
 	}
 
 	{

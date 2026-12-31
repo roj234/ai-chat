@@ -374,9 +374,9 @@ mtime: ${new Date(file.lastModified).toISOString()}`
 			if (writable && config.fs_readonly) throwDOMException("Write-protect is enabled for this VFS", "ReadOnlyError");
 			return (await myResolveHandle(path, READ | REQUIRE_FILE | (writable * (CREATE | CREATE_LEAF | WRITE))))[2]
 		},
-		readRaw: async ({path, stream, offset}) => {
+		readRaw: async ({path, stream, offset, length}) => {
 			let blob = await resolveFile(path);
-			if (offset) blob = blob.slice(offset);
+			if (offset || length != null) blob = blob.slice(offset, length != null ? offset + length : undefined);
 			return stream ? new Response(blob, { headers: { 'content-length': String(blob.size) } }) : blob;
 		},
 		writeRaw: ({path, content, overwrite}) => fsCommonApi.write(path, content, null, overwrite).then(() => teh.del(path)),

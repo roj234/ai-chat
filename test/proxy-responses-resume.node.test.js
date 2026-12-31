@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 
+globalThis.__DISABLE_LOG_TEST__ = true;
+
 test('Responses 中途重连在 DONE 前收到一次结束帧和用量，完成后快照一致', async t => {
 	const id = 'resp_resume_test';
 	const usage = {input_tokens: 10, output_tokens: 3, input_tokens_details: {cached_tokens: 7}};

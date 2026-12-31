@@ -162,13 +162,13 @@ export const GLOBAL_SETTINGS = [
 		_tab: "model",
 		_group: 'model',
 		id: "mode",
-		name: "工作模式",
+		name: "协议 (现在只能选第1个)",
 		type: "radio",
 		choices: {
 			"聊天补全": 'chat',
-		},
-		title: {
-			"聊天补全": "/chat/completions",
+			"Responses": 'r',
+			"Gemini": 'g',
+			"Anthropic": 'a',
 		},
 		required: true,
 	},
@@ -177,11 +177,13 @@ export const GLOBAL_SETTINGS = [
 		_group: 'model',
 		id: "max_completion_tokens",
 		name: "最大回复长度 (max_tokens)",
-		title: "单次回复的最大 token 数量。过小会导致回答被截断。\n0 为无限制（服务商默认值）。",
-		type: "number",
+		title: "单次回复的最大 token 数量。过小会导致回答被截断。\n0 取服务商默认值。",
+		type: "lognum",
+		logBase: 10000,
+		step: 1024,
 		min: 0,
-		max: 65536,
-		default: 20000,
+		max: 131072,
+		default: 20480,
 		unit: "Tok"
 	},
 	{
@@ -229,10 +231,10 @@ export const GLOBAL_SETTINGS = [
 		_group: 'model',
 		id: "imageSizeLimit",
 		name: "图像体积限制",
-		type: "number",
+		type: "lognum",
 		min: 0.1,
-		max: 10,
-		step: 0.1,
+		max: 5,
+		step: 0.05,
 		default: 0.5,
 		title: "超过时降低质量压缩体积。",
 		unit: "MiB",
@@ -304,13 +306,14 @@ export const GLOBAL_SETTINGS = [
 	},
 	{
 		id: "maxContext",
-		type: "number",
+		type: "lognum",
+		logBase: 10000,
 		_tab: "model",
 		_group: "model",
 		name: "上下文窗口",
 		min: 0,
 		max: 1048576,
-		step: 1024,
+		step: 2048,
 		default: 262144,
 		unit: "Tok"
 	},
@@ -524,21 +527,16 @@ export const GLOBAL_SETTINGS = [
 		_tab: 'sampling',
 		_group: 'sampling',
 		name: "停止序列",
-		title: "生成过程中遇到这些字符立即停止。填写 JSON 数组。",
-		type: "input",
-		default: "",
-		placeholder: "[\"\\n\", \"User: \", \"###\"]",
+		title: "遇到这些字符就停止生成。支持转义字符",
+		type: "list",
+		max: 8,
+		placeholder: "User:",
+		required: true,
 		pattern(value) {
-			let data = parseJson5(value);
-
-			if (!Array.isArray(data)) return "不是字符串数组";
-			for (const x of data)
-				if (typeof x !== "string")
-					return "不是字符串数组";
-
-			return [data];
+			const parseJson = parseJson5(value, { unescape: true });
+			return [parseJson];
 		},
-		load: (obj) => obj && inspect(obj)
+		load: (obj) => JSON.stringify(obj).slice(1, -1)
 	},
 	// sampling
 	{
@@ -558,7 +556,7 @@ export const GLOBAL_SETTINGS = [
 	},
 	// prompt
 	{
-		_db: true,
+		//_db: true,
 		id: "systemPrompt",
 		_tab: 'prompt',
 		_group: 'prompt',

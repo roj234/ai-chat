@@ -1,5 +1,5 @@
 import {$state, $store, $update, debugSymbol} from "unconscious";
-import {EVENT_BUS, onConversationLoaded} from "/src/states.js";
+import {EVENT_BUS, LOCKED, onConversationLoaded} from "/src/states.js";
 import {updateConversation} from "/src/database.js";
 import {createFileSystem} from "./Mounts.js";
 import {sleep} from "/common/pure-utils.js";
@@ -185,6 +185,7 @@ export const dispatchProcessExit = (callback, event) => {
 };
 
 const convOnLoad = (conv, path) => {
+	if (conv[LOCKED]) return;
 	const fsEvents = conv.fs_events;
 	const mnt = conv.mnt;
 

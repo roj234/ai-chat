@@ -136,12 +136,17 @@
     /* 人设简介（限制行数，防撑爆卡片） */
     .card-desc {
         font-size: 12px;
-        display: -webkit-box;
-        -webkit-line-clamp: 3;
-        -webkit-box-orient: vertical;
+        /* 多段 Markdown 按正常块流排版，避免 line-clamp 将后续段落叠在末行。 */
+        display: block;
+        line-height: var(--md-line-height);
+        max-height: 3lh;
         overflow: hidden;
-        word-break: break-all;
-        flex: 1;
+        overflow-wrap: anywhere;
+
+        & p {
+            margin: 0;
+            line-height: inherit;
+        }
     }
 
     /* 底部操作工具条 */

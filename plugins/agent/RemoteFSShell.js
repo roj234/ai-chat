@@ -39,6 +39,9 @@ const Spawn = {
 	script: execTracker("spawn"),
 	title: prefixTitle("程序:", "explanation"),
 	parallel: true,
+	fix(par) {
+		par.explanation |= '';
+	},
 
 	parameters: {
 		type: "object",
@@ -114,6 +117,9 @@ const Shell = {
 		const code = str+args.command;
 		box.innerText = code;
 		loadLanguage('bash').then(name => lightAsync(code, name, (tokens) => box.innerHTML = tokens, () => !box.isConnected, false));
+	},
+	fix(par) {
+		par.explanation |= '';
 	},
 
 	parameters: {

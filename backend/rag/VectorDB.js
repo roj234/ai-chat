@@ -177,7 +177,7 @@ export class VectorDB {
 			}
 			offset += this.recordSize;
 		}
-		console.log(`Loaded ${this.index.size} vectors, Found ${this.freeSlots.length} free slots.`);
+		console.log(`Loaded ${this.index.size}/${this.index.size + this.freeSlots.length} vectors.`);
 	}
 
 	/**
@@ -189,11 +189,6 @@ export class VectorDB {
 			const faiss = await import('faiss-node');
 			const IndexFlatIP = faiss.IndexFlatIP;
 			const IndexIDMap = faiss.IndexIDMap;
-
-			if (!IndexFlatIP || !IndexIDMap) {
-				console.log('faiss-node: missing expected exports, using brute-force search');
-				return;
-			}
 
 			const inner = new IndexFlatIP(this.dimension);
 			this.#faissIndex = new IndexIDMap(inner);
@@ -219,10 +214,9 @@ export class VectorDB {
 			}
 
 			this.#faissReady = true;
-			console.log(`faiss-node: initialized with ${this.index.size} vectors`);
+			console.log(`faiss initialized`);
 		} catch (e) {
-			// 动态 import 失败（未安装）或 native 绑定加载失败，静默回退
-			console.log(`faiss-node: not available, using brute-force search (${e.message})`);
+			console.log(`faiss not available`);
 			this.#faissIndex = null;
 			this.#faissModule = null;
 		}

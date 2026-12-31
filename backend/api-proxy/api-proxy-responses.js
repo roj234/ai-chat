@@ -64,6 +64,12 @@ function convertContentPart(content, role) {
 				image_url: part.image_url.url,
 				...(part.image_url.detail ? {detail: part.image_url.detail} : {})
 			};
+		if (part.type === 'input_audio' && (role === 'user' || role === 'tool')) {
+			const {data, format} = part.input_audio ?? {};
+			if (!data || typeof format !== 'string' || !format) throw bad(`Invalid ${role} input_audio`);
+			// Keep Blob data for streaming base64 encoding. InspectAudio uses the MIME subtype.
+			return {type: 'input_audio', input_audio: {data, format: format === 'mpeg' ? 'mp3' : format}};
+		}
 		throw bad(`Unsupported ${role} content part: ${part.type}`);
 	});
 }

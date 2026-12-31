@@ -308,6 +308,19 @@ declare global {
         type LocalPreset = ModelConfig & SamplingConfig & PromptConfig & TitleModelConfig & MiscPreset & ManualOverridePreset & AgentFSPreset;
         type Preset = LocalPreset & GlobalPreset;
 
+        type AgentLoopFinishReason = OpenAI.FinishReason
+            | "prefill"
+            | "interrupt"
+            | "pause"
+            | "wait"
+            | "limit"
+            | "inject";
+
+        type AgentLoopResult =
+            | false
+            | AgentLoopFinishReason
+            | [AgentLoopFinishReason, AssistantMessage];
+
         type LLMToolWriter = {
             readonly o: import("unconscious").Reactive<ToolCall>
             arg(delta: string): void;

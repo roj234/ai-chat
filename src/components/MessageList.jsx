@@ -14,7 +14,7 @@ import {
 	ref,
 	unconscious
 } from "unconscious";
-import {formatDate, formatSize, prettyTime} from "unconscious/common/Utils.js";
+import {formatDate} from "unconscious/common/Utils.js";
 import {copyCodeEventHandler, createMarkdownWidget, renderMarkdownToString} from "../markdown/markdown.js";
 import {
 	abortCompletion,
@@ -36,13 +36,14 @@ import {
 	PROGRESS_VALUE,
 	selectedConversation,
 	STREAM_SIGNAL,
-	updateMessageUI
+	updateMessageUI,
+	VID_BRANCH_PREVIEW
 } from "../states.js";
 import {submitUserChatMessage} from "../api-request.js";
 import {
 	BlobImage,
 	copyWithAnimation,
-	downloadFile,
+	createBlobDisplay,
 	errorBlock,
 	getRandomString,
 	getTextContent,
@@ -57,6 +58,7 @@ import {
 	createToolNameLookup,
 	getToolName,
 	getToolParameters,
+	inferAudioFormatFromBlob,
 	TOOL_IS_RUNNING,
 	toolScriptRegistry,
 	undoToolCalls
@@ -92,32 +94,6 @@ const LATEST_OBJ = debugSymbol("ChunkData");
  */
 const formatElapsed = ms => formatDuration(ms / 1000);
 
-/**
- *
- * @param {File} blob
- * @param {string} className
- * @param {(File) => void} [changer]
- * @param {string} [kind]
- * @return {JSX.Element}
- */
-const createBlobDisplay = (blob, className, changer, kind) => {
-	const deleted = blob.size <= 0;
-	return <div className={"text-attachment"+(deleted ? " deleted" : "")}>
-		<div className="attach-header">
-			<i className={className}></i>
-			<span className="ellipsis">{() => blob.name || "文件"}</span>
-			{!deleted && <span className="attach-meta ellipsis">{() => formatSize(blob.size)}, {() => prettyTime(blob.lastModified)}上传</span>}
-		</div>
-		{changer
-			? <label className="btn" onClick={e => e.stopPropagation()}><i className="ri-edit-2-line"></i> 替换 <input type="file" hidden={true} accept={kind} onChange={e => {
-				changer(e.target.files[0]);
-			}}/></label>
-			: <button className="btn" disabled={deleted} onClick={() => downloadFile(blob)}>
-				<i className="ri-download-line"></i> 下载
-			</button>
-		}
-	</div>
-};
 // region AiChat.ResponseContentPart[] 的生成和渲染函数
 /**
  *
@@ -216,10 +192,7 @@ const chunkRenderer = m => {
 					return createBlobDisplay(state, "ri-file-music-line", blob => {
 						state.value = blob;
 						item.input_audio.data = blob;
-
-						let name = blob.name;
-						name = name.slice(name.lastIndexOf('.')+1);
-						item.input_audio.format = name;
+						item.input_audio.format = inferAudioFormatFromBlob(blob);
 					}, AUDIO_MIMES);
 				}
 
@@ -528,9 +501,6 @@ const menuBtn = <button data-action='extra' title="更多" className="ri-menu-li
 
 const buttonOrder = [exitMultiSelBtn, editBtn, copyBtn, saveBtn, insertThinkBtn, insertToolBtn, menuBtn];
 
-const BRANCH_TEMP_ID = -3;
-
-
 /**
  * 删除消息并撤销他们对上下文的修改
  * @param {number} start
@@ -546,7 +516,7 @@ function deleteMessage(start, end) {
 
 function getBranchChunk(messages, message, chunks) {
 	const info = messages.getBranchInfo?.(message);
-	if (info && info[1] > 1 && message.id !== BRANCH_TEMP_ID) {
+	if (info && info[1] > 1 && message.id !== VID_BRANCH_PREVIEW) {
 		chunks.push({
 			type: "branch",
 			current: info[0],
@@ -1110,7 +1080,7 @@ export function MessageList({messages, navBar }) {
 
 				const clonedMessages = [...msgs];
 				const clonedMessage = cloneMessage(message);
-				clonedMessage.id = BRANCH_TEMP_ID;
+				clonedMessage.id = VID_BRANCH_PREVIEW;
 				clonedMessage.time = Date.now();
 				clonedMessage[PINNED] = true;
 				reactiveConv[CURRENT_EDITING] = clonedMessages[self.index] = clonedMessage;
@@ -1144,7 +1114,7 @@ export function MessageList({messages, navBar }) {
 				self[PINNED] = false;
 				vl.setItem(vl.findIndex(self), self);
 
-				if (message.id === BRANCH_TEMP_ID) {
+				if (message.id === VID_BRANCH_PREVIEW) {
 					messages.value = msgs = getImmediateMessages(unconscious(reactiveConv));
 					const old = [...msgs];
 					const parent = msgs.parentOf(message);

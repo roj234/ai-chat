@@ -5,7 +5,7 @@ import {$update, debugSymbol, unconscious} from "unconscious";
 import {callFileSystemFunc, createFileSystem, fileAccess, FS_INSTANCE, smartCopyMove,} from "./Mounts.js";
 import {RunJS} from "./run_js.js";
 import {errorBlock} from "/src/utils/utils.js";
-import {InspectImage} from "./inspect_image.js";
+import {InspectImage} from "./InspectImage.js";
 import {COMMAND_REGISTRY} from "/src/commands.js";
 import {prettyTime} from "unconscious/common/Utils.js";
 import {DiffHeader, HighlightBox, makeDiff, TextDiff} from "/src/components/TextDiff.jsx";
@@ -15,6 +15,7 @@ import {shellPrompt, shellTools} from "./RemoteFSShell.js";
 import {vcsAvailableKey, vcsEnabledKey} from "./VCS.js";
 import {resolvePreset} from "/src/presets.js";
 import {grepCard} from "./GrepCard.jsx";
+import {InspectAudio} from "./InspectAudio.js";
 
 const DIFF_CACHE = debugSymbol("Diff");
 /**
@@ -480,7 +481,6 @@ The user must click the link to mount a folder or another computer.`;
 };
 //endregion
 const fileSystemTools = [Glob, Read, Grep, Stat, Edit, Patch, Write, Append, Delete, Mkdir, CopyMove, Mounts];
-const imageReadTools = [InspectImage];
 const filesystemPrompt = `<file-editing>
 - Prefer relative paths (or VFS mount prefixes \`~/...\`).
 - All writing tools like Append and Write, will automatically create parent directories.
@@ -496,7 +496,7 @@ const shellFallbackTools = [RunJS];
 registerToolset(
 	"Files_",
 	null,
-	[...shellTools, ...shellFallbackTools, ...imageReadTools]
+	[...shellTools, ...shellFallbackTools, InspectImage, InspectAudio]
 );
 
 const FILESYSTEM_AUX_PROMPT = debugSymbol("PromptCache");
@@ -552,7 +552,9 @@ registerToolset(
 				conv[FILESYSTEM_AUX_PROMPT] = auxPrompt;
 			}
 
-			imageReadTools.forEach((await resolvePreset(conv)).modalities.includes('image') ? addTools : removeTools);
+			const modalities = (await resolvePreset(conv)).modalities;
+			tools[modalities.includes('image') ? 'add' : 'delete'](InspectImage.name);
+			tools[modalities.includes('audio') ? 'add' : 'delete'](InspectAudio.name);
 
 			let vcsSupported = conv[vcsAvailableKey];
 			const vcsEnabled = activatedModules.has(vcsEnabledKey);

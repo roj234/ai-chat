@@ -16,3 +16,5 @@ export const getTextContent = m => {
 };
 
 export const prettyError = String;
+
+export const cloneNamed = (obj, keys) => Object.fromEntries(keys.filter(k => k in obj).map(k => [k, obj[k]]));

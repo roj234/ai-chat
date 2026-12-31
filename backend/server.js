@@ -40,7 +40,6 @@ const options = {
 	port: { type: 'string', short: 'p', default: '3000' },
 	cert: { type: 'string', default: '' },
 	static: { type: 'string', default: '' },
-	'hide-user': { type: 'boolean', default: false },
 	config: { type: 'string', short: 'c', default: './config.js' },
 	data: { type: 'string', default: 'data' },
 	workspace: { type: 'string', default: '' },
@@ -50,7 +49,6 @@ const { values: {
 	static: zipPath,
 	config: configPath,
 	data, workspace,
-	'hide-user': hideUser
 } } = parseArgs({ options });
 const PORT = parseInt(port, 10);
 const DATA_PATH = path.resolve(data);
@@ -222,8 +220,6 @@ if (ENABLE_SYNC) {
 	});
 	router.sync = createSyncManager(wss);
 }
-
-globalThis.AiChatAPI.hideUser = hideUser;
 
 // 自动更新
 if (process.env.AINT_UPDATE === '1' && process.connected) {

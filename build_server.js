@@ -44,10 +44,13 @@ const rollupConfig = {
 			 */
 			async transform(code, id) {
 				code = code.replaceAll("IS_ANDROID_BUILD", "false");
+				if (/[\\/]api-proxy-utils\.js$/.test(id)) {
+					code = code.replaceAll("__DISABLE_LOG_TEST__", "false");
+				}
 
 				if (/[\\/]server\.js$/.test(id)) {
 					code = code.replaceAll("{{BUILD_TIME}}", new Date().toISOString());
-					code = code.replaceAll("{{PROJECT_VERSION}}", serverPackageInfo.version);
+					code = code.replaceAll("{{PROJECT_VERSION}}", clientPackageInfo.version);
 					code = code.replaceAll("{{GIT_COMMIT}}", commitNumber);
 				}
 

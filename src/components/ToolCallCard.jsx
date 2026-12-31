@@ -3,7 +3,7 @@ import './ToolCallCard.css';
 import {getToolInteractiveLevel, getToolName, runTools, TOOL_IS_RUNNING, toolScriptRegistry} from "../toolset.js";
 import {finishReasonOf, isAssistantMessage, LOCKED, messages, selectedConversation} from "../states.js";
 import {$state, $update, $watch, appendChildren, debugSymbol, isReactive, ref, unconscious} from "unconscious";
-import {BlobImage, onReuse_Callback} from "../utils/utils.js";
+import {BlobImage, createBlobDisplay, onReuse_Callback} from "../utils/utils.js";
 import {highlight, highlightJsonLike} from "../markdown/highlight.js";
 import {openModal} from "./Layer.js";
 import {updateConversation} from "../database.js";
@@ -11,6 +11,7 @@ import {BorderSpinner} from "./BorderSpinner.jsx";
 import {CollapseButton} from "./ThinkBlock.jsx";
 import {HighlightBox} from "./TextDiff.jsx";
 import {Icon_PTC} from "./Icons.jsx";
+import {callCreateAudioPlayer} from "../utils/preview-bridge.js";
 
 const RESP_SYMBOL = debugSymbol("ToolResponseUpdate");
 const AUTO_EXPAND = debugSymbol("AutoExpandForApproval");
@@ -138,7 +139,13 @@ export function ToolCallCard(props) {
                         if (part.type === 'text') {
                             elements.push(part.text);
                         } else if (part.type === 'image_url') {
-                            elements.push(<BlobImage src={part.image_url.url} />);
+                            const src = part.image_url.url;
+                            if (src.size < 0) return createBlobDisplay(src, "ri-file-image-line");
+                            elements.push(<BlobImage src={src} />);
+                        } else if (part.type === 'input_audio') {
+                            const src = part.input_audio.data;
+                            if (src.size < 0) return createBlobDisplay(src, "ri-file-music-line");
+                            elements.push(callCreateAudioPlayer(src));
                         } else {
                             elements.push(<div dangerouslySetInnerHTML={highlightJsonLike(tmpContent)} />);
                         }
